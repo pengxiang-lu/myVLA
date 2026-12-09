@@ -1,4 +1,5 @@
 import bisect
+import xml.etree.ElementTree as ET
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -23,6 +24,28 @@ class Episode:
     file_mtime_ns: int
 
 
+@dataclass(frozen=True)
+class LiberoBaseEpisode(Episode):
+    base_origin: tuple[float, float, float]
+
+
+def demo_base_origin(group):
+    model = group.attrs.get("model_file")
+    if not model:
+        raise ValueError(f"{group.name}: missing LIBERO model_file for base coordinates")
+    base = ET.fromstring(model).find("./worldbody/body[@name='robot0_base']")
+    if base is None:
+        raise ValueError(f"{group.name}: expected robot0_base under worldbody")
+    quat = np.array(base.get("quat", "1 0 0 0").split(), dtype=float)
+    if (quat.shape != (4,) or not np.allclose(np.abs(quat), [1, 0, 0, 0])
+            or any(key in base.attrib for key in ("euler", "axisangle", "xyaxes", "zaxis"))):
+        raise ValueError(f"{group.name}: LIBERO base axes must align with world axes")
+    position = tuple(map(float, base.get("pos", "0 0 0").split()))
+    if len(position) != 3 or not np.isfinite(position).all():
+        raise ValueError(f"{group.name}: invalid LIBERO base position")
+    return position
+
+
 def read_language(f):
     raw = f["data"].attrs.get("problem_info")
     if raw is None:
@@ -37,14 +60,17 @@ def read_language(f):
     return language.strip()
 
 
-def raw_state(obs, index, dataset="libero"):
+def raw_state(obs, index, dataset="libero", base_origin=None):
     if dataset == "metaworld":
         return obs["state"][index].astype(np.float32)
     if "ee_states" in obs:
         ee = obs["ee_states"][index]
     else:
         ee = np.concatenate([obs["ee_pos"][index], obs["ee_ori"][index]], axis=-1)
-    return np.concatenate([ee, obs["gripper_states"][index]], axis=-1).astype(np.float32)
+    result = np.concatenate([ee, obs["gripper_states"][index]], axis=-1).astype(np.float32)
+    if base_origin is not None:
+        result[..., :3] -= np.asarray(base_origin, dtype=np.float32)
+    return result
 
 
 def scan_episodes(config, seed):
@@ -95,17 +121,12 @@ def scan_episodes(config, seed):
                     raise ValueError(
                         f"{path}/{demo}: expected {state_dim}D state aligned with actions"
                     )
-                episodes.append(
-                    Episode(
-                        str(path.resolve()),
-                        demo,
-                        n,
-                        language,
-                        "train",
-                        stat.st_size,
-                        stat.st_mtime_ns,
-                    )
-                )
+                fields = (str(path.resolve()), demo, n, language, "train",
+                          stat.st_size, stat.st_mtime_ns)
+                if config.libero_frame == "base":
+                    episodes.append(LiberoBaseEpisode(*fields, demo_base_origin(group)))
+                else:
+                    episodes.append(Episode(*fields))
     return episodes
 
 
@@ -125,9 +146,10 @@ def training_arrays(episode, dataset):
     else:
         with h5py.File(episode.path, "r") as f:
             group = f[f"data/{episode.demo}"]
+            base_origin = getattr(episode, "base_origin", None)
             for start in range(0, episode.length, 4096):
                 sl = slice(start, start + 4096)
-                yield raw_state(group["obs"], sl, dataset), group["actions"][sl]
+                yield raw_state(group["obs"], sl, dataset, base_origin), group["actions"][sl]
 
 
 def compute_stats(episodes, dataset="libero"):
@@ -249,7 +271,9 @@ class RobotDataset(Dataset):
                         )
                     ]
                 )
-                state = normalize_state(raw_state(obs, t, self.config.dataset), self.stats)
+                state = normalize_state(
+                    raw_state(obs, t, self.config.dataset, getattr(ep, "base_origin", None)), self.stats,
+                )
                 actions = np.zeros((k, self.model_config.action_dim), np.float32)
                 actions[:valid] = normalize_actions(group["actions"][t : t + valid], self.stats)
         return {

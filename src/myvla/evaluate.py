@@ -37,6 +37,8 @@ class Controller:
         self.policy, self.config, self.stats = policy, config, stats
         self.device, self.execute_steps = device, execute_steps
         self.queue = []
+        self.base_frame = config.data.libero_frame == "base"
+        self.base_origin = None
 
     def reset(self):
         self.queue.clear()
@@ -52,7 +54,7 @@ class Controller:
                     for k in ("agentview_image", "robot0_eye_in_hand_image")
                 ]
             )
-            state = normalize_state(state_from_observation(obs), self.stats)
+            state = normalize_state(state_from_observation(obs, self.base_origin), self.stats)
             pred = self.policy(
                 images[None].to(self.device),
                 torch.from_numpy(state)[None].to(self.device),
@@ -69,6 +71,11 @@ def run_episode(env, controller, language, initial_state, horizon, settle_steps=
     controller.reset()
     env.reset()
     obs = env.set_init_state(initial_state)
+    if getattr(controller, "base_frame", False):
+        sim = env.sim
+        if not np.allclose(sim.data.get_body_xmat("robot0_base"), np.eye(3), atol=1e-6):
+            raise ValueError("LIBERO base axes must align with world axes")
+        controller.base_origin = np.asarray(sim.data.get_body_xpos("robot0_base")).copy()
     # Match common LIBERO rollout convention: settle physics with an open gripper.
     for _ in range(settle_steps):
         obs, _, _, _ = env.step([0, 0, 0, 0, 0, 0, -1])
@@ -214,6 +221,8 @@ def _evaluate_suite(
     if config.model.action_head == "diffusion":
         # Prevent resuming an old terminal-spacing rollout with the new sampler.
         result["diffusion_sampler"] = "ddim_leading_v1"
+    if config.data.libero_frame == "base":
+        result["libero_frame"] = "base"
     result["versions"] = {
         name: version(name)
         for name in ("myvla", "torch", "transformers", "robosuite", "mujoco", "numpy")

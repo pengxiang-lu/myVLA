@@ -32,6 +32,7 @@ class DataConfig:
     pattern: str = "*_demo.hdf5"
     flip_vertical: bool = True
     dataset: str = "libero"
+    libero_frame: str = "world"  # Legacy checkpoints have no frame field.
 
 
 @dataclass
@@ -99,6 +100,7 @@ class Config:
                 directory=f"data/{suite}",
                 pattern="*_demo.hdf5",
                 flip_vertical=not meta,
+                libero_frame="world" if meta else "base",
             ),
             train=replace(self.train, output_dir=f"outputs/train/{suite}_{model_version}"),
         ).validate()
@@ -108,6 +110,8 @@ class Config:
         shapes = {"libero": (8, 7, 2), "metaworld": (4, 4, 1), "robotwin": (14, 14, 3)}
         if d.dataset not in shapes:
             raise ValueError("data.dataset must be libero, metaworld or robotwin")
+        if d.libero_frame not in {"world", "base"} or (d.dataset != "libero" and d.libero_frame != "world"):
+            raise ValueError("data.libero_frame must be world, or base for LIBERO")
         expected = shapes[d.dataset]
         if (m.state_dim, m.action_dim, m.cameras) != expected:
             raise ValueError(f"{d.dataset} requires state_dim/action_dim/cameras={expected}")

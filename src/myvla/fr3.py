@@ -91,8 +91,8 @@ class GripperSwitch:
 
 
 class CartesianMapping:
-    def __init__(self, config, tool):
-        world = config["policy_world_T_fr3_base"]
+    def __init__(self, config, tool, *, base_frame=False):
+        world = None if base_frame else config["policy_world_T_fr3_base"]
         tcp = config["flange_T_policy_tcp"]
         self.world = transform(np.eye(4) if world is None else world)
         self.tcp = transform(tool if tcp is None or (isinstance(tcp, str) and tcp == "F_T_EE") else tcp)
@@ -181,7 +181,8 @@ def run(args, output):
     policy = PolicyClient(args.policy_url, "libero")
     robot, hand = Robot(hardware["host"]), Gripper(hardware["host"])
     _, tool = read_flange(robot)
-    mapping = CartesianMapping(config, tool)
+    base_frame = policy.info["config"]["data"].get("libero_frame") == "base"
+    mapping = CartesianMapping(config, tool, base_frame=base_frame)
     folder = output / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     folder.mkdir(parents=True)
     (folder / "run.txt").write_text(f"Command: {shlex.join(sys.argv)}\nPolicy: {policy.info['policy_id']}\n")

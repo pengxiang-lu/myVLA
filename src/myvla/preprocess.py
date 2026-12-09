@@ -62,10 +62,13 @@ def quat_to_axis_angle(quat):
     return (quat[:3] * 2 * np.arccos(quat[3]) / den).astype(np.float32)
 
 
-def state_from_observation(obs):
+def state_from_observation(obs, base_origin=None):
+    position = np.asarray(obs["robot0_eef_pos"], dtype=np.float32)
+    if base_origin is not None:
+        position = position - np.asarray(base_origin, dtype=np.float32)
     return np.concatenate(
         [
-            obs["robot0_eef_pos"],
+            position,
             quat_to_axis_angle(obs["robot0_eef_quat"]),
             obs["robot0_gripper_qpos"],
         ]

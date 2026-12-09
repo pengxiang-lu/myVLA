@@ -181,11 +181,11 @@ ls data
 ```bash
 unset UV_PROJECT_ENVIRONMENT
 uv run src/myvla/train.py \
-  --config configs/libero_all/train_cfg_v3_2.yaml \
-  --output-dir outputs/train/libero_all_v3_2
+  --config configs/libero_all/train_cfg_v2_2.yaml \
+  --output-dir outputs/train/libero_all_v2_2
 ```
 
-V3.4 的 LIBERO 联合训练使用 `configs/libero_all/train_cfg_v3_4.yaml`。它沿用 V3.2 的 SigLIP 和 12 步动作块，前 6 维位姿使用 Flow Matching，夹爪使用独立分类头和 BCE 损失。单套件训练配置为 `configs/libero_spatial/train_cfg_v3_4.yaml`。
+​	LIBERO 的单套件和联合训练配置默认使用 `data.libero_frame: base`。训练时从每条示范的场景模型读取机器人基座原点，先换算末端位置，再计算归一化统计。当前 LIBERO 的基座轴和世界轴同向，因此姿态和动作增量保持原值。评估依据检查点中的坐标配置读取仿真基座位置。FR3 客户端加载基座系模型时直接使用 FR3 基座系。
 
 ### 3.4 MetaWorld MT50 模型训练
 
