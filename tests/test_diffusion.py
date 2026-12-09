@@ -115,10 +115,21 @@ def test_ddim_recovers_clean_actions_with_oracle(monkeypatch, steps):
     monkeypatch.setattr(head, "predict_noise", predict)
     result = head.sample(torch.zeros(2, 4, 16), torch.randn_like(clean))
     torch.testing.assert_close(result, clean, atol=1e-4, rtol=1e-4)
-    assert len(calls) == steps and calls[0] == 19
+    assert len(calls) == steps and calls[0] == (steps - 1) * (20 // steps)
     assert all(a > b for a, b in zip(calls, calls[1:]))
     assert torch.all(head.alpha_bar > 0) and torch.all(head.alpha_bar < 1)
     assert torch.all(head.alpha_bar[1:] < head.alpha_bar[:-1])
+
+
+def test_default_sampling_avoids_terminal_noise_amplification(monkeypatch):
+    head = DiffusionActionHead(replace(
+        tiny_model(), diffusion_train_steps=100, diffusion_inference_steps=10,
+    ), 32, 32)
+    # A bounded denoiser error must not turn unit input into ~2,000-unit actions.
+    monkeypatch.setattr(head, "predict_noise", lambda actions, *args: torch.zeros_like(actions))
+    result = head.sample(torch.zeros(1, 4, 16), torch.ones(1, 3, 7))
+    assert torch.isfinite(result).all()
+    assert result.abs().max() < 10
 
 
 def test_training_resume_ema_and_checkpoint(tmp_path, monkeypatch):

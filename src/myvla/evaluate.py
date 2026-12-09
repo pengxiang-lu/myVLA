@@ -13,6 +13,9 @@ if __package__ in {None, ""}:
 import numpy as np
 import torch
 
+from .benchmark_client import BenchmarkController
+from .config import from_dict
+from .policy_client import DEFAULT_URL, PolicyClient
 from .eval_utils import EvaluationProgress, prepare_eval_output
 from .libero_runtime import load_init_states, setup_libero
 from .preprocess import decode_actions, normalize_state, prepare_image, state_from_observation
@@ -152,14 +155,21 @@ def _evaluate_suite(
             "`UV_PROJECT_ENVIRONMENT=.venv-libero uv sync --locked --extra libero`, then "
             "evaluate with `UV_PROJECT_ENVIRONMENT=.venv-libero uv run --extra libero ...`"
         ) from exc
-    device = resolve_device(device_name)
+    remote = PolicyClient(checkpoint, "libero") if str(checkpoint).startswith(("http://", "https://")) else None
     seed_everything(seed)
-    policy, config, stats, payload = policy_from_checkpoint(checkpoint, device, weights=weights)
+    if remote:
+        payload = remote.info
+        config = from_dict(payload["config"])
+        device = payload["device"]
+        controller = BenchmarkController(remote, execute_steps)
+    else:
+        device = resolve_device(device_name)
+        policy, config, stats, payload = policy_from_checkpoint(checkpoint, device, weights=weights)
+        controller = Controller(policy, config, stats, device, execute_steps)
     if config.data.dataset != "libero":
         raise ValueError("Use eval-metaworld for a MetaWorld checkpoint")
     if config.model.backend not in {"clip", "siglip"}:
         raise ValueError("Tiny random smoke model cannot be used for benchmark reporting")
-    controller = Controller(policy, config, stats, device, execute_steps)
     benchmark_suite = benchmark.get_benchmark_dict()[suite](task_order_index=0)
     task_ids = list(range(benchmark_suite.n_tasks)) if tasks is None else tasks
     if not task_ids or len(task_ids) != len(set(task_ids)):
@@ -181,7 +191,7 @@ def _evaluate_suite(
         output, payload["step"], seed, suite=suite if separate_suite else None,
     )
     result = {
-        "checkpoint": str(Path(checkpoint).resolve()),
+        "checkpoint": payload["checkpoint"] if remote else str(Path(checkpoint).resolve()),
         "checkpoint_step": payload["step"],
         "output_dir": str(out.resolve()),
         "weights": payload["inference_weights"],
@@ -201,6 +211,9 @@ def _evaluate_suite(
             for task_id, task, _, sha, indices in plan
         ],
     }
+    if config.model.action_head == "diffusion":
+        # Prevent resuming an old terminal-spacing rollout with the new sampler.
+        result["diffusion_sampler"] = "ddim_leading_v1"
     result["versions"] = {
         name: version(name)
         for name in ("myvla", "torch", "transformers", "robosuite", "mujoco", "numpy")
@@ -208,6 +221,7 @@ def _evaluate_suite(
     progress = EvaluationProgress(
         out, checkpoint, payload["config"], result,
         [task.name for _, task, _, _, _ in plan], episodes,
+        **({"checkpoint_sha256": payload["checkpoint_sha256"]} if remote else {}),
     )
     video_dir = out / "videos"
     if videos:
@@ -225,6 +239,8 @@ def _evaluate_suite(
                 if progress.done(task.name, episode):
                     continue
                 episode_seed = seed + task_id * 10000 + index
+                if remote:
+                    controller.rng = np.random.default_rng(episode_seed)
                 seed_everything(episode_seed)
                 env.seed(episode_seed)
                 writer = None
@@ -276,10 +292,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Evaluate a trained VLA policy on LIBERO or MetaWorld MT50.",
-        epilog="Relative checkpoint, output and LIBERO source paths use the project root.",
+        description="Evaluate a trained VLA policy on LIBERO, MetaWorld MT50 or RoboTwin.",
+        epilog="Relative checkpoint, output and simulator source paths use the project root.",
     )
-    parser.add_argument("--checkpoint", required=True)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--policy-url", default=DEFAULT_URL)
+    source.add_argument("--checkpoint", help="Run legacy in-process evaluation")
     parser.add_argument("--weights", choices=["auto", "raw", "ema"], default="auto")
     parser.add_argument(
         "--output-dir", required=True,
@@ -287,7 +305,7 @@ def main(argv=None):
     )
     parser.add_argument(
         "--dataset",
-        choices=["libero", "metaworld"],
+        choices=["libero", "metaworld", "robotwin"],
         help="Optional check; defaults to the dataset recorded in the checkpoint",
     )
     parser.add_argument(
@@ -295,14 +313,14 @@ def main(argv=None):
         choices=SUITE_CHOICES,
         help="LIBERO suite (default: libero_spatial); libero_all evaluates all four suites",
     )
-    parser.add_argument("--tasks", type=int, nargs="+")
+    parser.add_argument("--tasks", nargs="+", help="RoboTwin task names or LIBERO/MT50 task IDs")
     parser.add_argument(
-        "--episodes", type=int, help="Episodes per task (default: LIBERO 10, MetaWorld 50)"
+        "--episodes", type=int, help="Episodes per task (LIBERO 10, MetaWorld 50, RoboTwin 100)"
     )
     parser.add_argument("--device", default="cuda")
     parser.add_argument(
         "--execute-steps", type=int,
-        help="Actions per observation (default: LIBERO 12, MetaWorld 1)",
+        help="Actions per observation (LIBERO 12, MetaWorld 1, RoboTwin 4)",
     )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
@@ -310,15 +328,45 @@ def main(argv=None):
     )
     parser.add_argument("--video", "--videos", dest="videos", action="store_true")
     parser.add_argument("--libero-root", help="LIBERO source checkout directory")
+    parser.add_argument("--robotwin-root", help="RoboTwin checkout (default: ../RoboTwin-2.0.0)")
+    parser.add_argument("--robotwin-python", help="Simulator Python (default: conda env robotwin)")
     parser.add_argument(
         "--protocol", choices=["lerobot", "benchmark"], help="MetaWorld protocol (default: lerobot)"
     )
     args = parser.parse_args(argv)
     os.chdir(PROJECT_ROOT)
-    # Release the temporary payload before the evaluator loads the actual policy.
-    recorded = load_checkpoint(args.checkpoint)["config"].get("data", {}).get("dataset", "libero")
+    client = None if args.checkpoint else PolicyClient(args.policy_url)
+    if client and args.weights != "auto" and args.weights != client.info["inference_weights"]:
+        parser.error("Select policy weights when starting the server")
+    payload = client.info if client else load_checkpoint(args.checkpoint)
+    if client:
+        args.checkpoint = args.policy_url
+    recorded = payload["config"].get("data", {}).get("dataset", "libero")
     if args.dataset is not None and args.dataset != recorded:
         parser.error(f"Checkpoint dataset is {recorded}, not {args.dataset}")
+    if recorded == "robotwin":
+        simulator_options = (args.suite, args.libero_root, args.protocol, args.horizon)
+        if any(value is not None for value in simulator_options) or args.videos:
+            parser.error(
+                "RoboTwin uses its task horizons; --suite, --libero-root, --protocol, "
+                "--horizon and --videos are unavailable"
+            )
+        from .robotwin_evaluate import evaluate_robotwin
+
+        step = payload["step"]
+        chunk_size = payload["config"]["model"]["chunk_size"]
+        task_names = client.info["task_names"] if client else sorted({Path(row["path"]).parent.name for row in payload["manifest"]})
+        del payload
+        return evaluate_robotwin(
+            checkpoint=args.checkpoint, checkpoint_step=step, chunk_size=chunk_size,
+            task_names=task_names, tasks=args.tasks, episodes=args.episodes,
+            execute_steps=args.execute_steps, device=args.device, weights=args.weights,
+            seed=args.seed, output=args.output_dir, robotwin_root=args.robotwin_root,
+            robotwin_python=args.robotwin_python,
+        )
+    del payload
+    if args.robotwin_root is not None or args.robotwin_python is not None:
+        parser.error("--robotwin-root and --robotwin-python apply only to RoboTwin")
     if recorded not in {"libero", "metaworld"}:
         parser.error(f"Unsupported checkpoint dataset: {recorded}")
     meta = recorded == "metaworld"
@@ -326,6 +374,11 @@ def main(argv=None):
         parser.error("--suite and --libero-root apply only to LIBERO")
     if not meta and args.protocol is not None:
         parser.error("--protocol applies only to MetaWorld")
+    if args.tasks is not None:
+        try:
+            args.tasks = [int(task) for task in args.tasks]
+        except ValueError:
+            parser.error("LIBERO and MetaWorld --tasks must be integer IDs")
     common = {
         "checkpoint": args.checkpoint,
         "weights": args.weights,

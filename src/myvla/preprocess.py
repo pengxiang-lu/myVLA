@@ -78,7 +78,7 @@ def normalize_state(state, stats):
 
 def normalize_actions(actions, stats):
     result = np.asarray(actions, np.float32).copy()
-    if len(stats["action_mean"]) == 4:
+    if len(stats["action_mean"]) in (4, 14):
         return (result - stats["action_mean"]) / stats["action_std"]
     result[..., :6] = (result[..., :6] - stats["action_mean"]) / stats["action_std"]
     # LIBERO Panda convention: negative=open, positive=close. Do not invert at rollout.
@@ -88,11 +88,15 @@ def normalize_actions(actions, stats):
 
 def decode_actions(predictions, stats):
     result = np.asarray(predictions, np.float32).copy()
-    if len(stats["action_mean"]) == 4:
+    dim = len(stats["action_mean"])
+    if dim in (4, 14):
         result = result * stats["action_std"] + stats["action_mean"]
     else:
         result[..., :6] = result[..., :6] * stats["action_std"] + stats["action_mean"]
         result[..., 6] = np.where(result[..., 6] >= 0, 1, -1)  # logit threshold
     if not np.isfinite(result).all():
         raise ValueError("Non-finite actions; rollout stopped")
+    if dim == 14:
+        result[..., [6, 13]] = np.clip(result[..., [6, 13]], 0, 1)
+        return result
     return np.clip(result, -1, 1)

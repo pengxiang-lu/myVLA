@@ -46,7 +46,7 @@ def prepare_eval_output(output, checkpoint_step, seed=42, suite=None):
 
 
 class EvaluationProgress:
-    def __init__(self, out, checkpoint, config, metadata, task_names, episodes):
+    def __init__(self, out, checkpoint, config, metadata, task_names, episodes, checkpoint_sha256=None):
         self.out = Path(out)
         self.episodes = episodes
         if episodes < 1:
@@ -54,12 +54,14 @@ class EvaluationProgress:
         self.task_names = list(task_names)
         if not self.task_names or len(set(self.task_names)) != len(self.task_names):
             raise ValueError("Evaluation task names must be nonempty and unique")
-        digest = hashlib.sha256()
-        with Path(checkpoint).open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(chunk)
+        if checkpoint_sha256 is None:
+            digest = hashlib.sha256()
+            with Path(checkpoint).open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            checkpoint_sha256 = digest.hexdigest()
         metadata = dict(
-            metadata, checkpoint_sha256=digest.hexdigest(), format_version=2,
+            metadata, checkpoint_sha256=checkpoint_sha256, format_version=2,
             episodes_per_task=episodes,
         )
         metadata["task_names"] = self.task_names

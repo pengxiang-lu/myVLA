@@ -179,7 +179,9 @@ def main(argv=None):
     p.add_argument("--max-episodes", type=int)
     p.add_argument("--image-size", type=int, default=224)
     p = commands.add_parser("eval-metaworld", help="Closed-loop MetaWorld MT50 evaluation")
-    p.add_argument("--checkpoint", required=True)
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--checkpoint")
+    source.add_argument("--policy-url", default="http://127.0.0.1:8000")
     p.add_argument("--weights", choices=["auto", "raw", "ema"], default="auto")
     p.add_argument(
         "--output-dir", required=True,
@@ -196,7 +198,9 @@ def main(argv=None):
     p = commands.add_parser("train")
     add_train_arguments(p)
     p = commands.add_parser("eval", help="Closed-loop LIBERO simulator evaluation")
-    p.add_argument("--checkpoint", required=True)
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--checkpoint")
+    source.add_argument("--policy-url", default="http://127.0.0.1:8000")
     p.add_argument("--weights", choices=["auto", "raw", "ema"], default="auto")
     p.add_argument(
         "--suite",
@@ -216,13 +220,13 @@ def main(argv=None):
     p.add_argument("--horizon", type=int)
     p.add_argument("--video", "--videos", dest="videos", action="store_true")
     p.add_argument("--libero-root")
-    p = commands.add_parser("download", help="Download LIBERO or raw MT50 from official HF source")
+    p = commands.add_parser("download", help="Download LIBERO, raw MT50 or RoboTwin PiPER clean")
     p.add_argument(
         "--suite",
         default="libero_spatial",
         choices=[
             "libero_spatial", "libero_object", "libero_goal", "libero_10", "libero_90",
-            "libero_100", "metaworld_mt50",
+            "libero_100", "metaworld_mt50", "robotwin_clean",
         ],
     )
     p.add_argument("--directory", default="data")
@@ -267,7 +271,7 @@ def main(argv=None):
         from .metaworld_evaluate import evaluate_metaworld
 
         evaluate_metaworld(
-            args.checkpoint,
+            args.checkpoint or args.policy_url,
             args.output_dir,
             args.tasks,
             args.episodes,
@@ -285,7 +289,7 @@ def main(argv=None):
         from .evaluate import evaluate
 
         evaluate(
-            args.checkpoint,
+            args.checkpoint or args.policy_url,
             args.suite,
             args.tasks,
             args.episodes,
@@ -303,11 +307,16 @@ def main(argv=None):
 
         if args.max_workers < 1:
             parser.error("--max-workers must be positive")
+        if args.suite == "robotwin_clean":
+            from .prepare_robotwin import download_and_prepare
+
+            download_and_prepare(args.directory, args.max_workers, args.endpoint)
+            return
         if args.suite == "metaworld_mt50":
             snapshot_download(
                 repo_id="lerobot/metaworld_mt50",
                 repo_type="dataset",
-                local_dir=str((Path(args.directory) / "metaworld_mt50_raw").resolve()),
+                local_dir=str((Path(args.directory) / "metaworld_mt50").resolve()),
                 allow_patterns=["meta/**", "data/**"],
                 force_download=False,
                 max_workers=args.max_workers,

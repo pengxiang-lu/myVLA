@@ -106,7 +106,9 @@ UV_PROJECT_ENVIRONMENT=.venv-libero uv run --extra libero scripts/sim_smoke.py
 
 ## 三、训练
 
-### 3.1 LIBERO 数据准备
+### 3.1 数据准备
+
+​	LIBERO数据准备：
 
 ```bash
 unset UV_PROJECT_ENVIRONMENT
@@ -124,25 +126,55 @@ uv run scripts/download_data.py \
   --directory data \
   --endpoint https://hf-mirror.com \
   --max-workers 4
-
-HF_HUB_DISABLE_XET=1 HF_HUB_DOWNLOAD_TIMEOUT=120 \
-uv run scripts/download_data.py \
-  --suite libero_object \
-  --directory data \
-  --endpoint https://hf-mirror.com \
-  --max-workers 4
-
-HF_HUB_DISABLE_XET=1 HF_HUB_DOWNLOAD_TIMEOUT=120 \
-uv run scripts/download_data.py \
-  --suite libero_spatial \
-  --directory data \
-  --endpoint https://hf-mirror.com \
-  --max-workers 4
 ```
 
 ​	下载命令的 `--suite` 支持 `libero_spatial`、`libero_object`、`libero_goal`、`libero_10`、`libero_90` 和 `libero_100`。其中 `libero_10` 单独下载 LIBERO-10（Long）；`libero_100` 会同时下载 `libero_90` 和 `libero_10`，并分别保存到对应子目录。
 
-### 3.2 LIBERO 模型训练
+​	MetaWorld MT50 数据准备：
+
+　　使用通用训练环境 `.venv`，下载官方 [LeRobot MT50 数据集](https://huggingface.co/datasets/lerobot/metaworld_mt50)的 v3 图像/parquet 数据，训练读取器可直接使用，无需转换为 HDF5。完整原始数据约 45.9GB，默认下载到 `data/metaworld_mt50`。
+
+```bash
+unset UV_PROJECT_ENVIRONMENT
+# 下载原始数据
+HF_HUB_DISABLE_XET=1 HF_HUB_DOWNLOAD_TIMEOUT=120 \
+uv run scripts/download_data.py \
+  --suite metaworld_mt50 --max-workers 4
+
+# 直接检查原始数据
+uv run scripts/inspect_data.py \
+  --dataset metaworld --data-dir data/metaworld_mt50
+```
+
+　　读取器通过目录中的 `meta/info.json` 自动识别 LeRobot v3 MT50 数据，按需解码 RGB 图像，并将四维动作裁剪到 `[-1, 1]`，与原有转换器一致。目前支持图像/parquet，不支持旧版 v2 或视频存储。已有 HDF5 数据仍可使用；如需转换，保留 `scripts/convert_metaworld.py` 工具。
+
+​	RoboTwin 2.0 PiPER clean 数据下载：
+
+```bash
+unset UV_PROJECT_ENVIRONMENT
+HF_HUB_DISABLE_XET=1 HF_HUB_DOWNLOAD_TIMEOUT=120 \
+uv run scripts/download_data.py --suite robotwin_clean --max-workers 4
+```
+
+​	该命令逐任务下载官方 ZIP 并自动转换，默认只保留 `data/robotwin_piper_clean/<任务名>/episode*.v4.zip` 训练轨迹。每个任务完成转换后会清理临时原包。`--max-workers` 控制并行处理的任务数，可用 `--directory /实际路径` 指定数据根目录，用 `--endpoint` 指定镜像。
+
+### 3.2 修改数据目录
+
+​	如果发现当前目录的空间不够用了，需要修改目录为target/data(记得替换为真实路径)，可以按照下面方式修改：
+
+```bash
+cd "/path/to/myVLA"
+
+# 在项目原位置建立软链接
+ln -s target/data data
+
+# 检查能否访问
+ls data
+```
+
+​	这样config文件里面的路径都不需要修改了。
+
+### 3.3 LIBERO 模型训练
 
 　　例如对于v1模型进行训练，可以指定训练步数和输出目录，也可以不指定使用默认参数：
 
@@ -153,30 +185,46 @@ uv run src/myvla/train.py \
   --output-dir outputs/train/libero_all_v3_2
 ```
 
-### 3.3 MetaWorld MT50 数据准备与训练
+V3.4 的 LIBERO 联合训练使用 `configs/libero_all/train_cfg_v3_4.yaml`。它沿用 V3.2 的 SigLIP 和 12 步动作块，前 6 维位姿使用 Flow Matching，夹爪使用独立分类头和 BCE 损失。单套件训练配置为 `configs/libero_spatial/train_cfg_v3_4.yaml`。
 
-　　使用通用训练环境 `.venv`，下载官方 LeRobot v3 图像/parquet 数据，并导入为训练使用的 HDF5。完整原始数据约 45.9GB，还需预留转换后的空间；将 `/path/to/datasets` 改为实际下载位置。
+### 3.4 MetaWorld MT50 模型训练
+
+　　完成 3.1 节的数据准备后，使用通用训练环境 `.venv` 直接训练 V2.2：
 
 ```bash
 unset UV_PROJECT_ENVIRONMENT
-HF_HUB_DISABLE_XET=1 HF_HUB_DOWNLOAD_TIMEOUT=120 \
-uv run scripts/download_data.py \
-  --suite metaworld_mt50 --directory /path/to/datasets --max-workers 4
-
-uv run scripts/convert_metaworld.py \
-  --source /path/to/datasets/metaworld_mt50_raw \
-  --output data/metaworld_mt50
-
-uv run scripts/inspect_data.py \
-  --dataset metaworld --data-dir data/metaworld_mt50
-
 HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
-  --config configs/libero_spatial/train_cfg_v1_2.yaml --dataset metaworld
+  --config configs/metaworld_mt50/train_cfg_v2_2.yaml
 ```
 
-　　导入目标目录必须不存在。当前导入器支持 LeRobot v3 内嵌 RGB，不支持旧版 v2 或视频存储。`--dataset metaworld` 自动切换相机数量、状态/动作维度和默认数据目录，各版本均可使用；数据在其他位置时追加 `--data-dir`。上述 V1.2 命令的训练步数由配置决定，输出为 `outputs/train/metaworld_mt50_v1_2`；其输入输出维度与 LIBERO 不同，需要独立训练。
+　　该配置默认读取 `data/metaworld_mt50`，输出到 `outputs/train/metaworld_mt50_v2_2`。数据在其他位置时追加 `--data-dir /实际路径/metaworld_mt50`。使用已有 HDF5 时，`--data-dir` 指向实际存放 HDF5 的目录。其他版本可追加 `--dataset metaworld` 使用相同的数据目录。
 
-### 3.4 参数设置与断点恢复
+　　续训会核对检查点记录的数据格式和轨迹清单。旧检查点中的 `data/metaworld_mt50_raw` 会映射到 `data/metaworld_mt50`。V4 的旧路径 `data/robotwin_piper_prepared` 和 `data/robotwin_piper` 会映射到 `data/robotwin_piper_clean`。
+
+　　LeRobot 读取器按批次合并同一行组的图片请求，每个 DataLoader worker 最多使用两个图片读取线程，并单独缓存状态/动作。优化不改变采样顺序、不生成磁盘缓存，也不需要修改训练参数。更新读取器后，需要退出并恢复训练才能使用新代码；已有 Parquet 训练检查点可继续使用。图片仍以 Parquet 行组为单位解压，因此训练速度也取决于磁盘读取速度。
+
+```bash
+HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
+  --resume outputs/train/metaworld_mt50_v2_2/checkpoint_repacked.pt
+```
+
+　　工具根据检查点定位数据，逐文件写入临时文件、比较全部字段与元数据，确认一致后原子替换，无需保留第二份完整数据。重排中断后可用原命令续做。全部通过后仅更新新检查点的数据指纹，保留模型、优化器、归一化统计和随机数等训练状态；原检查点不会覆盖。之后使用新检查点恢复，旧检查点的数据指纹不再匹配。状态/动作列按文件缓存，动作块仍严格限制在同一轨迹内。
+
+### 3.5 参数设置与断点恢复
+
+　　训练循环运行期间按 `Ctrl+C` 或收到 `SIGTERM` 时，会在当前完整训练步结束后，将模型、优化器、学习率调度器、AMP、EMA（如启用）和随机数状态保存为输出目录中的 `checkpoint_last.pt`，然后退出。请等待保存完成；该文件采用临时文件写入后替换。`kill -9`、断电或进程崩溃无法保证触发保存，此时使用已有的定期 `checkpoint_步数.pt` 恢复。
+
+```bash
+unset UV_PROJECT_ENVIRONMENT
+HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
+  --resume outputs/train/libero_all_v3_4/checkpoint_last.pt
+```
+
+　　恢复时自动读取 checkpoint 中的配置，并从已完成步数继续到原定总步数；需要延长训练时追加 `--steps`，其值是累计目标步数。使用 `checkpoint_last.pt` 恢复时，配置校验和训练状态初始化成功后会自动删除该文件；恢复初始化失败则保留。定期保存的 `checkpoint_步数.pt` 不会自动删除。
+
+　　若中断时完成的训练步恰好达到 `save_every` 保存间隔（或最终训练步），则只保存 `checkpoint_步数.pt`，不重复生成 `checkpoint_last.pt`；下次使用该编号 checkpoint 恢复即可。
+
+　　多进程数据加载时，DataLoader 子进程忽略终端的 `Ctrl+C`，由训练主进程完成当前步并保存。使用 `SIGTERM` 时应只发送给训练主进程（`kill -TERM <训练主进程PID>`），不要同时终止数据加载子进程。
 
 　　若要从已有权重开始 EMA 微调，需使用开启 EMA 的配置和 `--init-checkpoint`，并指定新的输出目录；该操作重置优化器和 EMA 更新次数。有 EMA 的初始化 checkpoint 默认使用 EMA 权重作为微调起点。
 
@@ -184,7 +232,7 @@ HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
 # 恢复 LIBERO 训练
 unset UV_PROJECT_ENVIRONMENT
 HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
-  --resume outputs/train/libero_all_v3_1/checkpoint_18000.pt
+  --resume outputs/train/robotwin_piper_v4/checkpoint_last.pt
 
 # 恢复 MT50 训练
 unset UV_PROJECT_ENVIRONMENT
@@ -201,131 +249,105 @@ HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
   --steps 40000
 ```
 
-　　`--init-checkpoint` 用于加载权重开始新的微调，并重置优化器，两者不能同时使用。已有输出目录会被保护，重新训练请设置新的 `--output-dir`。旧 checkpoint 仍可用于推理、初始化或续训；旧配置中的验证字段会被忽略。续训会将原验证轨迹纳入训练，并保留 checkpoint 的归一化统计量、优化器、EMA 和原学习率计划。仅使用 `--resume` 时，保存间隔沿用 checkpoint 中的 `save_every`（例如原来每 8,000 步保存，续训后仍为每 8,000 步）；提供 `--config` 时使用配置中的 `save_every`，`--save-every` 可显式覆盖这两者。若旧版续训已把间隔改成 2,000 并写入了新 checkpoint，需追加 `--save-every 8000` 恢复原间隔。旧的 `latest.pt` 仍可作为续训起点，后续按新规则命名。新训练的归一化统计量从全部演示计算。
-
-### 3.5 V3、V3.1、V3.2 与 V3.3 配置
-
-V3 在 V2.2 基础上使用 Flow Matching 动作头；V3.1 在 V2.2 基础上将视觉和文本编码器换成 SigLIP，保留原回归动作头。V3.2 结合 V3 与 V3.1，使用 SigLIP 编码器和 Flow Matching 动作头。三个版本均训练视觉编码器、冻结文本编码器。
-
-| 版本 | Spatial 配置 | 四套件联合训练配置 |
-|---|---|---|
-| V3 | `configs/libero_spatial/train_cfg_v3.yaml` | `configs/libero_all/train_cfg_v3.yaml` |
-| V3.1 | `configs/libero_spatial/train_cfg_v3_1.yaml` | `configs/libero_all/train_cfg_v3_1.yaml` |
-| V3.2 | `configs/libero_spatial/train_cfg_v3_2.yaml` | `configs/libero_all/train_cfg_v3_2.yaml` |
-| V3.3 | `configs/libero_spatial/train_cfg_v3_3.yaml` | `configs/libero_all/train_cfg_v3_3.yaml` |
-
-V3.1、V3.2 共用 SigLIP 预训练权重，只需准备一份：
-
-```bash
-unset UV_PROJECT_ENVIRONMENT
-uv sync --locked
-uv run scripts/download_siglip.py --workers 2
-# 网络访问 Hugging Face 困难时追加：--endpoint https://hf-mirror.com
-HF_HUB_OFFLINE=1 uv run src/myvla/train.py --config configs/libero_all/train_cfg_v3_1.yaml
-```
-
-下载内容保存到 `models/siglip-base-patch16-224/`，训练输出到 `outputs/train/libero_all_v3_1/`。V3/V3.1/V3.2 均需要独立训练，不能跨模型版本直接续训。V3.2 无需额外下载 Flow Matching 权重。模型细节见 [模型版本说明](docs/VLA版本.md)。
-
-V3.2 的四套件联合训练：
-
-```bash
-unset UV_PROJECT_ENVIRONMENT
-HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
-  --config configs/libero_all/train_cfg_v3_2.yaml
-```
-
-单套件训练改用 `configs/libero_spatial/train_cfg_v3_2.yaml`；MT50 训练追加 `--dataset metaworld`，仍使用 `.venv`，默认输出为 `outputs/train/metaworld_mt50_v3_2`。评估继续使用对应仿真环境，程序会从 checkpoint 恢复 SigLIP 编码器和 Flow Matching 动作头。
-
-### 3.6 V3.3：Diffusion 动作头
-
-V3.3 在 V2.2 的 CLIP、6 层视觉—语言融合和 4 层动作解码器基础上，将回归动作头改为条件扩散噪声预测。视觉编码器参与训练，文本编码器冻结。默认使用 100 个余弦扩散时间步训练，推理从高斯噪声开始执行 10 步 DDIM（`eta=0`），输出 12 步动作块。采样在固定初始噪声下确定，但不同调用默认重新采样噪声。
-
-```bash
-# 四套件联合训练；其余训练参数对齐 V2.2
-uv run src/myvla/train.py --config configs/libero_all/train_cfg_v3_3.yaml
-
-# 单套件训练
-uv run src/myvla/train.py --config configs/libero_spatial/train_cfg_v3_3.yaml
-```
-
-配置中的 `diffusion_train_steps` 和 `diffusion_inference_steps` 分别控制训练时间步数和推理去噪次数，后者不得大于前者。评估从 checkpoint 自动恢复动作头与采样设置，使用现有评估命令，将 checkpoint 路径换成 `outputs/train/libero_all_v3_3/checkpoint_<步数>.pt`。MT50 训练追加 `--dataset metaworld`，输出到 `outputs/train/metaworld_mt50_v3_3`。
-
-V3.3 无需新增依赖或下载扩散预训练权重，需要独立训练，不能直接用 V2.2 checkpoint 续训为 V3.3。当前尚无闭环成功率结果。
+　　`--init-checkpoint` 用于加载权重开始新的微调，并重置优化器，两者不能同时使用。已有输出目录会被保护，重新训练请设置新的 `--output-dir`。旧 checkpoint 仍可用于推理、初始化或续训；旧配置中的验证字段会被忽略。续训会将原验证轨迹纳入训练，并保留 checkpoint 的归一化统计量、优化器、EMA 和原学习率计划。
 
 ## 四、评估
 
-　　`evaluate.py` 会根据 checkpoint 自动选择 LIBERO 或 MT50；也可用 `--dataset libero` 或 `--dataset metaworld` 显式核对。查看完整参数使用 `uv run src/myvla/evaluate.py --help`。
+　　`evaluate.py` 会读取策略服务器的模型信息，自动选择 LIBERO、MetaWorld MT50 或 RoboTwin。每次切换 checkpoint 时，在策略机终端用 Ctrl+C 结束原服务，再启动对应服务。同机运行时使用示例中的回环地址；跨机器运行见 4.5 节。可用 `--dataset` 显式核对，完整参数见 `uv run src/myvla/evaluate.py --help`。
 
 ### 4.1 LIBERO 闭环评估
 
 ```bash
+# 终端一（策略机，在 myVLA 根目录运行）
+HF_HUB_OFFLINE=1 .venv/bin/python -m myvla.policy_server \
+  --checkpoint outputs/train/libero_all_v3_4/checkpoint_40000.pt
+
+# 终端二（仿真客户端）
 export UV_PROJECT_ENVIRONMENT=.venv-libero
-export LIBERO_ROOT=/home/lpx/python-project/LIBERO	# 如果LIBERO放在其他位置
-export LIBERO_ROOT=third_party/LIBERO
+export LIBERO_ROOT=/home/lpx/Ubuntu\ Project/LIBERO	# 如果LIBERO放在其他位置
 HF_HUB_OFFLINE=1 MUJOCO_GL=egl uv run --extra libero src/myvla/evaluate.py \
-  --checkpoint outputs/train/libero_all_v3_1/checkpoint_30000.pt \
+  --policy-url http://127.0.0.1:8000 \
   --suite libero_all --episodes 10 --execute-steps 12 \
-  --output-dir outputs/eval/libero_all_v3_1
+  --output-dir outputs/eval/libero_all_v3_4
 ```
 
 　　将 `LIBERO_ROOT` 和 `--checkpoint` 改为实际路径。省略 `--tasks` 会评估整个套件；追加 `--tasks 0` 可仅评估单任务，追加 `--video`（或 `--videos`）保存视频到 `ckpt<步数>/seed<seed>/videos/`。Spatial 默认每任务 10 回合、每回合最多 220 个控制步，默认每次执行完整 12 步预测动作后重新观察；使用旧的 8 步 checkpoint 时，需显式设置 `--execute-steps 8` 或更小的值。
 
-​	由于训练好的权重里面用EMA 权重和原始权重，默认使用EMA权重，如果需要显式指定使用的权重类型可以在脚本后面添加下面参数来指定：
+​	由于训练好的权重里面用EMA 权重和原始权重，默认使用EMA权重，如果需要显式指定使用的权重类型可以在策略服务启动命令后添加下面参数来指定：
 
 ```
 --weights ema   # 使用 EMA 权重
 --weights raw   # 使用原始权重
 ```
 
-评估的 `--suite` 支持 `libero_spatial`、`libero_object`、`libero_goal`、`libero_10` 和 `libero_all`，不再支持 `libero_90`。使用 `libero_all` 会按上述前四个套件的顺序依次评估同一个 checkpoint：
+​	评估的 `--suite` 支持 `libero_spatial`、`libero_object`、`libero_goal`、`libero_10` 和 `libero_all`，不再支持 `libero_90`。使用 `libero_all` 会按上述前四个套件的顺序依次评估同一个 checkpoint：
 
 ```bash
+# 终端一（策略机，在 myVLA 根目录运行）
+HF_HUB_OFFLINE=1 .venv/bin/python -m myvla.policy_server \
+  --checkpoint outputs/train/libero_all_v2_2/checkpoint_10000.pt
+
+# 终端二（仿真客户端）
 HF_HUB_OFFLINE=1 MUJOCO_GL=egl uv run --extra libero src/myvla/evaluate.py \
-  --checkpoint outputs/train/libero_all_v2_2/checkpoint_10000.pt \
+  --policy-url http://127.0.0.1:8000 \
   --suite libero_all --episodes 10 --execute-steps 12 \
   --output-dir outputs/eval/libero_all_v2_2
 ```
 
-每个套件的 `log.json`、`progress.json`、`episodes.jsonl` 和可选视频分别保存在 `ckpt10000/seed42/<套件名>/` 下，支持各自断点恢复，终端会输出各套件和全部任务的平均成功率。默认每个套件评估全部 10 个任务，共 400 回合；默认控制步上限依次为 220、280、300、520。显式传入的 `--tasks`、`--episodes`、`--execute-steps`、`--horizon`、`--seed` 和 `--weights` 会应用于全部四个套件。单套件评估的输出目录仍为 `ckpt<步数>/seed<seed>/`。
+​	每个套件的 `log.json`、`progress.json`、`episodes.jsonl` 和可选视频分别保存在 `ckpt10000/seed42/<套件名>/` 下，支持各自断点恢复，终端会输出各套件和全部任务的平均成功率。默认每个套件评估全部 10 个任务，共 400 回合；默认控制步上限依次为 220、280、300、520。显式传入的 `--tasks`、`--episodes`、`--execute-steps`、`--horizon` 和 `--seed` 会应用于全部四个套件。单套件评估的输出目录仍为 `ckpt<步数>/seed<seed>/`。
 
 ### 4.2 MetaWorld MT50 闭环评估
 
 ```bash
+# 终端一（策略机，在 myVLA 根目录运行）
+HF_HUB_OFFLINE=1 .venv/bin/python -m myvla.policy_server \
+  --checkpoint outputs/train/metaworld_mt50_v2_2/checkpoint_40000.pt
+
+# 终端二（仿真客户端）
 export UV_PROJECT_ENVIRONMENT=.venv-mt50
 
 HF_HUB_OFFLINE=1 MUJOCO_GL=egl uv run --extra mt50 src/myvla/evaluate.py \
-  --checkpoint outputs/train/metaworld_mt50_v1_2/checkpoint_30000.pt \
+  --policy-url http://127.0.0.1:8000 \
   --episodes 50 --execute-steps 1 --protocol lerobot \
-  --output-dir outputs/eval/metaworld_mt50_v1_2
+  --output-dir outputs/eval/metaworld_mt50_v2_2
 ```
 
 　　默认评估 50 个任务，每任务 50 回合，每回合最多 500 步。`--protocol lerobot` 使用可复现的随机位置；`--protocol benchmark` 使用 MetaWorld MT50 提供的 goal，每任务最多 50 个。快速检查可追加 `--tasks 0 --episodes 2 --horizon 50`，保存视频使用 `--video`（或 `--videos`）。
 
 　　评估会在每个 episode 完成后原子更新 `progress.json`，按任务名记录从 0 开始的 episode 编号及成功/失败布尔值。中断后使用相同 checkpoint、参数和 `--output-dir` 重新运行，会自动跳过所有已完成回合（包括失败回合），只重跑中断时尚未完成的回合。任务名使用 LIBERO 或 MetaWorld 的实际任务名。全部完成后再次运行会返回汇总，不重复仿真。
 
-输出目录按实验名和 checkpoint 步数组织。例如上述命令生成：
+### 4.3 RoboTwin 2.0 双 PiPER 闭环评估
 
-```text
-outputs/eval/libero_spatial_v1_1/
-└── ckpt10000/
-    └── seed42/
-        ├── progress.json
-        ├── log.json
-        ├── episodes.jsonl
-        └── videos/
-            └── task00_episode000.mp4
+​	在策略机的 myVLA 环境加载 V4 权重，在客户端使用已配置的 RoboTwin 仿真环境。
+
+先选一个任务试跑 5 回合。
+
+```bash
+# 终端一（策略机，在 myVLA 根目录运行）
+HF_HUB_OFFLINE=1 .venv/bin/python -m myvla.policy_server \
+  --checkpoint outputs/train/robotwin_piper_v4/checkpoint_40000.pt
+
+# 终端二（仿真客户端）
+unset UV_PROJECT_ENVIRONMENT
+HF_HUB_OFFLINE=1 uv run src/myvla/evaluate.py \
+  --policy-url http://127.0.0.1:8000 \
+  --tasks place_bread_basket --episodes 5 --execute-steps 4 \
+  --output-dir outputs/eval/robotwin_piper_v4_smoke
 ```
 
-`--output-dir` 指定实验目录；程序按 checkpoint 的实际步数和 `--seed`（默认 42）创建 `ckpt<步数>/seed<seed>/` 子目录。不同 seed 自动分目录保存，无需修改实验目录名；也可直接传入匹配的 checkpoint 或 seed 目录。启用视频时才在 seed 目录内创建 `videos/`。评估目录保留以下文件：
+​	正式评估省略 `--tasks`，会从检查点的训练清单读取 37 个任务。每任务 100 回合，共 3,700 回合。
 
-- `progress.json`：逐任务、逐回合的成功/失败记录，是续跑依据。
-- `log.json`：仅在全部回合完成后生成，包含 `success_rate`（各任务成功率）和 `total_success_rate`（各任务成功率的平均值）。
-- `episodes.jsonl`：首行是 `type: evaluation_metadata` 的配置和续跑核对记录（checkpoint SHA-256、所选权重、seed 及评估参数等），后续每行是一条 episode 详细记录。不再生成评估用 `config.yaml` 或 `evaluation.json`；旧版评估目录续跑时会将信息迁入该首行，再移除旧文件。
-- 可选的 `videos/*.mp4`：各回合的视频。
+```bash
+# 终端二（仿真客户端）
+HF_HUB_OFFLINE=1 uv run src/myvla/evaluate.py \
+  --policy-url http://127.0.0.1:8000 \
+  --episodes 100 --execute-steps 4 \
+  --output-dir outputs/eval/robotwin_piper_v4
+```
 
-模型表现由手动闭环评估衡量；比较实验时保持评估协议、seed、回合数及动作执行长度一致。需要从头重测或更换参数时使用新输出目录；旧版未生成 `progress.json` 的评估目录仍受覆盖保护。
+​	默认使用存在的 EMA 权重、`seed=42` 和 `unseen` 指令。可用 `--robotwin-root` 指定本地 RoboTwin 源码，用 `--robotwin-python` 指定仿真环境的 Python。首次运行会把双 PiPER clean 配置复制到 RoboTwin 的 `task_config/`。
 
-### 4.3 推理耗时测试
+### 4.4 推理耗时测试
 
 ​	使用 checkpoint 中的模型结构测试 batch=1 的完整动作块推理，无需启动仿真：
 
@@ -334,7 +356,7 @@ unset UV_PROJECT_ENVIRONMENT
 HF_HUB_OFFLINE=1 uv run scripts/measure_inference_time.py \
   --checkpoint outputs/train/libero_spatial_v1/checkpoint_20000.pt \
   --device cuda --precision fp32 \
-  --output outputs/benchmark/libero_spatial_v1.json
+  --output outputs/time/libero_spatial_v1.json
 ```
 
 具体测量时间流程是：
@@ -348,6 +370,36 @@ HF_HUB_OFFLINE=1 uv run scripts/measure_inference_time.py \
 ​	计时包含视觉编码、语言编码、融合、动作头及 GPU 上的动作反归一化、夹爪转换和裁剪；不包含模型加载、输入准备和传输、输出拷回 CPU、通信或环境执行。为包含完整语言编码，脚本绕过正常评估的语言缓存，每次重新执行文本编码器。
 
 ​	默认使用 FP32；可通过 `--precision fp16` 或 `bf16` 测试混合精度，通过 `--warmup` 和 `--runs` 调整预热与测量次数。输出的每秒动作块预测次数由中位延迟换算，不代表机械臂实际控制频率。
+
+### 4.5 真机评估
+
+​	策略机运行 myVLA 推理服务，Spark 本机运行 FR3 客户端。两台机器通过 HTTP 通信。以下命令中的 `POLICY_IP` 需替换为 Spark 能访问的策略机局域网地址。
+
+​	在 **myVLA 策略机**上运行下面命令获取策略机局域网IP：
+
+```bash
+ip -4 -br addr
+```
+
+​	**策略机**：在 myVLA 根目录运行 LIBERO 策略，监听该网卡的 8000 端口。
+
+```bash
+POLICY_IP=策略机局域网IP
+.venv/bin/python -m myvla.policy_server --host "$POLICY_IP" --port 8000 \
+  --checkpoint outputs/train/libero_all_v3/checkpoint_16000.pt
+```
+
+​	**Spark**：在本机准备 myVLA 工程和 FR3 的 robot_api 工程（默认 `~/robot_api`，可用 `--robot-dir` 指定）。进入 myVLA 根目录，直接调用 robot_api 使用的 FR3 解释器：
+
+```bash
+cd ~/myVLA
+POLICY_IP=策略机局域网IP
+"${FR3_PYTHON:-$HOME/miniconda3/envs/fr3/bin/python}" scripts/fr3_client.py --policy-url "http://${POLICY_IP}:8000" --instruction 'pick up the bread'
+```
+
+​	客户端从工程内的 `configs/fr3/mapping.json` 读取工位标定。默认 `preview` 读取前视、腕部图像、末端位姿和夹爪开度并请求推理。两个矩阵尚未填写时，预览使用 FR3 基座系下控制柜配置的末端位姿，打印原始策略动作以验证链路。此时预测值仅供通信检查。
+
+​	在当前工位测得变换后，将两个 `null` 填为 4×4 齐次矩阵（平移单位 m）。`policy_world_T_fr3_base` 把基座坐标变换到策略世界坐标，`flange_T_policy_tcp` 把策略 TCP 坐标变换到法兰坐标。其余字段按本项目 LIBERO 默认 OSC_POSE 控制器填写：每单位动作平移 0.05 m、旋转 0.5 rad，步长 0.05 s。使用不同训练控制器时同步修改。前视与腕部相机应对应训练视角。
 
 ## 附：
 

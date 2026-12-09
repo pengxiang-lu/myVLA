@@ -121,7 +121,9 @@ def benchmark(args):
         "diffusion_inference_steps": (
             m.diffusion_inference_steps if m.action_head == "diffusion" else None
         ),
-        "flow_steps": m.flow_steps if m.action_head == "flow_matching" else None,
+        "flow_steps": (
+            m.flow_steps if m.action_head in {"flow_matching", "flow_matching_gripper"} else None
+        ),
         "chunk_size": m.chunk_size,
         "output_shape": shape,
         "language": language,
@@ -163,11 +165,14 @@ def main(argv=None):
     parser.add_argument("--warmup", type=int, default=10)
     parser.add_argument("--runs", type=int, default=50)
     parser.add_argument("--language", help="Default: first checkpoint manifest instruction")
-    parser.add_argument("--output", help="Optional JSON report; overwritten if it exists")
+    parser.add_argument("--output", help="JSON path (default: outputs/time/<run>_<checkpoint>.json)")
     args = parser.parse_args(argv)
     if args.warmup < 1 or args.runs < 1:
         parser.error("--warmup and --runs must be positive")
     os.chdir(ROOT)
+    if args.output is None:
+        checkpoint = Path(args.checkpoint).resolve()
+        args.output = ROOT / "outputs" / "time" / f"{checkpoint.parent.name}_{checkpoint.stem}.json"
     return benchmark(args)
 
 

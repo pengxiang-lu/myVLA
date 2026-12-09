@@ -6,7 +6,7 @@ import torch
 
 from myvla.cli import make_smoke_data
 from myvla.config import Config, DataConfig, ModelConfig, TrainConfig, from_dict, load_config
-from myvla.model import FlowMatchingActionHead, Policy
+from myvla.model import FlowMatchingActionHead, FlowMatchingGripperActionHead, Policy
 from myvla.preprocess import decode_actions
 from myvla.train import load_checkpoint, policy_from_checkpoint, train
 
@@ -115,11 +115,47 @@ def test_euler_integrates_velocity(monkeypatch):
     assert calls == [0, .5]
 
 
-def test_training_resume_ema_and_checkpoint(tmp_path, monkeypatch):
+def test_split_gripper_is_masked_and_independent_of_flow_noise(monkeypatch):
+    head = FlowMatchingGripperActionHead(tiny_model(), 32, 32)
+    memory = torch.randn(2, 4, 16)
+    monkeypatch.setattr(head, "encode_context", lambda *args: memory)
+    targets = torch.zeros(2, 3, 7)
+    mask = torch.tensor([[True, True, False], [True, False, False]])
+    changed = targets.clone()
+    changed[..., 6] = 1
+    changed[~mask] = 10000
+
+    torch.manual_seed(7)
+    loss, parts = head.loss(None, None, None, targets, mask)
+    torch.manual_seed(7)
+    _, changed_parts = head.loss(None, None, None, changed, mask)
+    # Compare identical pose supervision with different gripper labels.
+    assert head.action_proj.in_features == head.output.out_features == 6
+    torch.testing.assert_close(parts["flow"], changed_parts["flow"])
+    logits = head.gripper_logits(memory).squeeze(-1)
+    expected = torch.nn.functional.softplus(-logits[mask]).mean()
+    torch.testing.assert_close(changed_parts["gripper"], expected)
+    loss.backward()
+    assert head.gripper_output.weight.grad.abs().sum() > 0
+    assert head.output.weight.grad.abs().sum() > 0
+
+    with torch.no_grad():
+        torch.manual_seed(1)
+        first = head(None, None, None)
+        torch.manual_seed(2)
+        second = head(None, None, None)
+    assert first.shape == (2, 3, 7)
+    assert not torch.allclose(first[..., :6], second[..., :6])
+    torch.testing.assert_close(first[..., 6], second[..., 6])
+
+
+@pytest.mark.parametrize("action_head", ["flow_matching", "flow_matching_gripper"])
+def test_training_resume_ema_and_checkpoint(tmp_path, monkeypatch, action_head):
     monkeypatch.setattr("myvla.train.plot_loss", lambda _: None)
     make_smoke_data(tmp_path / "data")
     config = Config(
-        model=tiny_model(), data=DataConfig(directory=str(tmp_path / "data")),
+        model=replace(tiny_model(), action_head=action_head),
+        data=DataConfig(directory=str(tmp_path / "data")),
         train=TrainConfig(output_dir=str(tmp_path / "run"), device="cpu", precision="fp32",
                           batch_size=2, grad_accumulation=1, workers=0, steps=2,
                           warmup_steps=1, save_every=1, log_every=1, ema_decay=.9),

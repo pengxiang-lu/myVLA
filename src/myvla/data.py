@@ -2,6 +2,7 @@ import bisect
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from zipfile import ZipFile
 
 import h5py
 import numpy as np
@@ -47,6 +48,14 @@ def raw_state(obs, index, dataset="libero"):
 
 
 def scan_episodes(config, seed):
+    if config.dataset == "robotwin":
+        from .robotwin_data import scan_robotwin
+
+        return scan_robotwin(config)
+    if config.dataset == "metaworld" and (Path(config.directory) / "meta/info.json").is_file():
+        from .lerobot_data import scan_lerobot
+
+        return scan_lerobot(config.directory)
     files = sorted(Path(config.directory).glob(config.pattern))
     if not files:
         raise FileNotFoundError(f"No HDF5 files: {config.directory}/{config.pattern}")
@@ -100,29 +109,52 @@ def scan_episodes(config, seed):
     return episodes
 
 
+def training_arrays(episode, dataset):
+    if dataset == "robotwin":
+        from .robotwin_data import joint_windows
+
+        with ZipFile(episode.path) as file:
+            yield joint_windows(file, 0, episode.length)
+        return
+    from .lerobot_data import LeRobotEpisode, LeRobotReader
+
+    if isinstance(episode, LeRobotEpisode):
+        reader = LeRobotReader()
+        for start in range(0, episode.length, 4096):
+            yield reader.arrays(episode, start, min(4096, episode.length - start))
+    else:
+        with h5py.File(episode.path, "r") as f:
+            group = f[f"data/{episode.demo}"]
+            for start in range(0, episode.length, 4096):
+                sl = slice(start, start + 4096)
+                yield raw_state(group["obs"], sl, dataset), group["actions"][sl]
+
+
 def compute_stats(episodes, dataset="libero"):
     """Streaming sums over all training trajectories; no image caching."""
     total = 0
-    state_dim, continuous_dim = (4, 4) if dataset == "metaworld" else (8, 6)
+    state_dim, continuous_dim = {
+        "libero": (8, 6), "metaworld": (4, 4), "robotwin": (14, 14),
+    }[dataset]
     sums = np.zeros(state_dim + continuous_dim, np.float64)
     squares = np.zeros_like(sums)
     for episode in episodes:
         if episode.split != "train":
             continue
-        with h5py.File(episode.path, "r") as f:
-            group = f[f"data/{episode.demo}"]
-            for start in range(0, episode.length, 4096):
-                sl = slice(start, start + 4096)
-                actions = group["actions"][sl].astype(np.float64)
-                state = raw_state(group["obs"], sl, dataset).astype(np.float64)
-                values = np.concatenate([state, actions[:, :continuous_dim]], axis=-1)
-                if not np.isfinite(values).all() or not np.isfinite(actions).all():
-                    raise ValueError(f"Non-finite state/action: {episode.path}/{episode.demo}")
-                if np.abs(actions).max() > 1.0001:
-                    raise ValueError(f"Expected {dataset} actions within [-1,1]")
-                total += len(values)
-                sums += values.sum(0)
-                squares += np.square(values).sum(0)
+        for state, actions in training_arrays(episode, dataset):
+            state, actions = state.astype(np.float64), actions.astype(np.float64)
+            values = np.concatenate([state, actions[:, :continuous_dim]], axis=-1)
+            if not np.isfinite(values).all() or not np.isfinite(actions).all():
+                raise ValueError(f"Non-finite state/action: {episode.path}/{episode.demo}")
+            bounded_actions = actions[:, [6, 13]] if dataset == "robotwin" else actions
+            lower = -0.0001 if dataset == "robotwin" else -1.0001
+            if bounded_actions.min() < lower or bounded_actions.max() > 1.0001:
+                if dataset == "robotwin":
+                    raise ValueError(f"Expected PiPER gripper opening within [0,1]: {episode.path}")
+                raise ValueError(f"Expected {dataset} actions within [-1,1]")
+            total += len(values)
+            sums += values.sum(0)
+            squares += np.square(values).sum(0)
     if not total:
         raise ValueError("No training frames")
     mean = sums / total
@@ -141,6 +173,9 @@ def manifest(episodes):
 
 class RobotDataset(Dataset):
     def __init__(self, episodes, split, config, model_config, stats):
+        from .lerobot_data import LeRobotReader
+
+        self.lerobot_reader = LeRobotReader()
         self.episodes = [e for e in episodes if e.split == split]
         self.ends = np.cumsum([e.length for e in self.episodes]).tolist()
         self.config, self.model_config, self.stats = config, model_config, stats
@@ -150,33 +185,73 @@ class RobotDataset(Dataset):
     def __len__(self):
         return self.ends[-1]
 
-    def __getitem__(self, index):
+    def locate(self, index):
         if not 0 <= index < len(self):
             raise IndexError(index)
         i = bisect.bisect_right(self.ends, index)
-        ep = self.episodes[i]
-        t = index - (self.ends[i - 1] if i else 0)
+        return self.episodes[i], index - (self.ends[i - 1] if i else 0)
+
+    def __getitems__(self, indices):
+        # PyTorch's batch fetch API retains the sampler's exact order. It only
+        # coalesces IO; action windows and augmentation RNG stay unchanged.
+        from .lerobot_data import LeRobotEpisode
+
+        locations = [self.locate(index) for index in indices]
+        if not all(isinstance(ep, LeRobotEpisode) for ep, _ in locations):
+            return [self[index] for index in indices]
+        images = self.lerobot_reader.images(locations, self.model_config.image_size)
+        return [self.sample(index, image) for index, image in zip(indices, images)]
+
+    def __getitem__(self, index):
+        return self.sample(index)
+
+    def sample(self, index, image=None):
+        ep, t = self.locate(index)
         k = self.model_config.chunk_size
         valid = min(k, ep.length - t)
-        # Per-sample handles are fork/spawn-safe and bounded across many task files.
-        with h5py.File(ep.path, "r") as f:
-            group = f[f"data/{ep.demo}"]
-            obs = group["obs"]
-            images = torch.stack(
-                [
-                    prepare_image(
-                        obs[key][t], self.model_config.image_size, self.config.flip_vertical
-                    )
-                    for key in (
-                        ("rgb",)
-                        if self.config.dataset == "metaworld"
-                        else ("agentview_rgb", "eye_in_hand_rgb")
-                    )
-                ]
-            )
-            state = normalize_state(raw_state(obs, t, self.config.dataset), self.stats)
+        from .lerobot_data import LeRobotEpisode
+
+        if self.config.dataset == "robotwin":
+            from .robotwin_data import joint_windows, prepared_images
+
+            with ZipFile(ep.path) as file:
+                images = prepared_images(file, self.model_config.image_size, t)
+                raw_states, raw_actions = joint_windows(file, t, valid)
+            state = normalize_state(raw_states[0], self.stats)
             actions = np.zeros((k, self.model_config.action_dim), np.float32)
-            actions[:valid] = normalize_actions(group["actions"][t : t + valid], self.stats)
+            actions[:valid] = normalize_actions(raw_actions, self.stats)
+        elif isinstance(ep, LeRobotEpisode):
+            raw_states, raw_actions = self.lerobot_reader.arrays(ep, t, valid)
+            if image is None:
+                image = self.lerobot_reader.image(ep, t, self.model_config.image_size)
+            images = prepare_image(
+                image,
+                self.model_config.image_size,
+                self.config.flip_vertical,
+            ).unsqueeze(0)
+            state = normalize_state(raw_states[0], self.stats)
+            actions = np.zeros((k, self.model_config.action_dim), np.float32)
+            actions[:valid] = normalize_actions(raw_actions, self.stats)
+        else:
+            # Per-sample handles are fork/spawn-safe and bounded across many task files.
+            with h5py.File(ep.path, "r") as f:
+                group = f[f"data/{ep.demo}"]
+                obs = group["obs"]
+                images = torch.stack(
+                    [
+                        prepare_image(
+                            obs[key][t], self.model_config.image_size, self.config.flip_vertical
+                        )
+                        for key in (
+                            ("rgb",)
+                            if self.config.dataset == "metaworld"
+                            else ("agentview_rgb", "eye_in_hand_rgb")
+                        )
+                    ]
+                )
+                state = normalize_state(raw_state(obs, t, self.config.dataset), self.stats)
+                actions = np.zeros((k, self.model_config.action_dim), np.float32)
+                actions[:valid] = normalize_actions(group["actions"][t : t + valid], self.stats)
         return {
             "images": images,
             "state": torch.from_numpy(state),

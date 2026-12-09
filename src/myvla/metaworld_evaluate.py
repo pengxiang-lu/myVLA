@@ -9,6 +9,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from .benchmark_client import BenchmarkController
+from .config import from_dict
+from .policy_client import DEFAULT_URL, PolicyClient
 from .eval_utils import EvaluationProgress, prepare_eval_output
 from .metaworld_data import task_definitions, task_language
 from .preprocess import decode_actions, normalize_state, prepare_image
@@ -127,21 +130,28 @@ def evaluate_metaworld(
     task_ids = sorted(by_id) if tasks is None else tasks
     if not task_ids or len(set(task_ids)) != len(task_ids) or not set(task_ids) <= by_id.keys():
         raise ValueError("Select unique task IDs in [0,49]")
-    device = resolve_device(device_name)
+    remote = PolicyClient(checkpoint, "metaworld") if str(checkpoint).startswith(("http://", "https://")) else None
     seed_everything(seed)
-    policy, config, stats, payload = policy_from_checkpoint(checkpoint, device, weights=weights)
+    if remote:
+        payload = remote.info
+        config = from_dict(payload["config"])
+        device = payload["device"]
+        controller = BenchmarkController(remote, execute_steps)
+    else:
+        device = resolve_device(device_name)
+        policy, config, stats, payload = policy_from_checkpoint(checkpoint, device, weights=weights)
+        controller = MetaWorldController(policy, config, stats, device, execute_steps)
     if config.data.dataset != "metaworld" or config.model.backend not in {"clip", "siglip"}:
         raise ValueError("MetaWorld benchmark requires a real CLIP/SigLIP MT50 checkpoint")
     out = prepare_eval_output(output, payload["step"], seed)
-    controller = MetaWorldController(policy, config, stats, device, execute_steps)
-    trained_languages = {ep["language"] for ep in payload["manifest"] if ep["split"] == "train"}
+    trained_languages = set(payload["trained_languages"]) if remote else {ep["language"] for ep in payload["manifest"] if ep["split"] == "train"}
     trained_tasks = [name for name in by_id.values() if task_language(name) in trained_languages]
     metaworld = import_metaworld()
     benchmark = metaworld.MT50(seed=seed) if protocol == "benchmark" else None
     result = {
         "suite": "metaworld_mt50",
         "protocol": protocol,
-        "checkpoint": str(Path(checkpoint).resolve()),
+        "checkpoint": payload["checkpoint"] if remote else str(Path(checkpoint).resolve()),
         "checkpoint_step": payload["step"],
         "output_dir": str(out.resolve()),
         "weights": payload["inference_weights"],
@@ -172,6 +182,7 @@ def evaluate_metaworld(
     }
     progress = EvaluationProgress(
         out, checkpoint, payload["config"], result, [by_id[i] for i in task_ids], episodes,
+        **({"checkpoint_sha256": payload["checkpoint_sha256"]} if remote else {}),
     )
     video_dir = out / "videos"
     if videos:
@@ -188,6 +199,8 @@ def evaluate_metaworld(
                 if progress.done(name, episode):
                     continue
                 episode_seed = seed + 10000 * task_id + episode
+                if remote:
+                    controller.rng = np.random.default_rng(episode_seed)
                 seed_everything(episode_seed)
                 goal_index, goal_hash = None, None
                 if protocol == "benchmark":

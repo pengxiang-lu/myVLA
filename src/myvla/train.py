@@ -3,9 +3,11 @@ import json
 import math
 import os
 import random
+import signal
 import sys
+import threading
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 # Support both package imports and `uv run src/myvla/train.py`.
@@ -191,9 +193,13 @@ def load_visual_weights(policy, payload, weights):
         policy.backbone.clip.vision_model.load_state_dict(payload[key], strict=True)
 
 
-def policy_from_checkpoint(path, device, weights="auto"):
+def policy_from_checkpoint(path, device, weights="auto", *, backbone_root=None):
     payload = load_checkpoint(path)
     config = from_dict(payload["config"])
+    if backbone_root is not None:
+        local_backbone = Path(backbone_root) / config.model.backbone
+        if local_backbone.is_dir():
+            config.model.backbone = str(local_backbone.resolve())
     policy = Policy(config.model)
     head, selected = checkpoint_head(payload, weights)
     policy.head.load_state_dict(head, strict=True)
@@ -206,12 +212,80 @@ def policy_from_checkpoint(path, device, weights="auto"):
     return policy, config, stats, payload
 
 
+RENAMED_DATA_DIRS = {
+    "metaworld_mt50_raw": "metaworld_mt50",
+    "robotwin_piper_prepared": "robotwin_piper_clean",
+    "robotwin_piper": "robotwin_piper_clean",
+}
+
+
+def training_data_path(path, data_root):
+    path = Path(path).resolve()
+    root = Path(data_root).resolve()
+    if path.is_relative_to(root):
+        relative = path.relative_to(root)
+        if relative.parts and relative.parts[0] in RENAMED_DATA_DIRS:
+            old, *tail = relative.parts
+            new = root / RENAMED_DATA_DIRS[old]
+            # Redirect retired names, not a separate dataset still present there.
+            if not (root / old).exists() and new.is_dir():
+                return new.joinpath(*tail)
+    return path
+
+
+def normalize_training_data_directory(config):
+    datasets = {"metaworld": "metaworld_mt50", "robotwin": "robotwin_piper_clean"}
+    name = datasets.get(config.data.dataset)
+    if name is None:
+        return
+    root = PROJECT_ROOT / "data"
+    directory = training_data_path(config.data.directory, root)
+    if directory == (root / name).resolve():
+        config.data.directory = str(directory)
+
+
 def training_manifest(episodes):
-    """Normalize legacy split labels without relaxing source-file identity checks."""
-    return [dict(episode, split="train") for episode in episodes]
+    """Normalize symlinks and 100 ns timestamp precision used by shared filesystems."""
+    root = PROJECT_ROOT / "data"
+    return [
+        dict(
+            episode, split="train", path=str(training_data_path(episode["path"], root)),
+            file_mtime_ns=episode["file_mtime_ns"] // 100 * 100,
+        )
+        for episode in episodes
+    ]
+
+
+@contextmanager
+def training_stop_request():
+    """Defer process termination until model and optimizer states are consistent."""
+    request = []
+    previous = {}
+
+    def stop(signum, frame):
+        if not request:
+            request.append(signum)
+
+    try:
+        if threading.current_thread() is threading.main_thread():
+            for signum in (signal.SIGINT, signal.SIGTERM):
+                previous[signum] = signal.getsignal(signum)
+                signal.signal(signum, stop)
+        yield request
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+def initialize_training_worker(worker_id):
+    # Terminal Ctrl+C reaches the whole foreground process group. Only the trainer
+    # should handle it; workers must finish supplying the current optimizer step.
+    # Keep SIGTERM unchanged so DataLoader can terminate workers during cleanup.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
 
 
 def train(config, resume=None, init_checkpoint=None):
+    normalize_training_data_directory(config)
     config.validate()
     if resume and init_checkpoint:
         raise ValueError("Use either resume or init_checkpoint, not both")
@@ -237,21 +311,37 @@ def train(config, resume=None, init_checkpoint=None):
     saved = load_checkpoint(resume) if resume else None
     initial = load_checkpoint(init_checkpoint) if init_checkpoint else None
     adding_fusion = False
+    adapting_piper = False
     lr_schedule_steps = t.steps
     if initial:
         old = from_dict(initial["config"])
+        normalize_training_data_directory(old)
         config.model.revision = old.model.revision
+        adapting_piper = (
+            config.data.dataset == "robotwin"
+            and old.data.dataset == "libero"
+            and old.model.backend == "clip"
+            and old.model.action_head == "regression"
+            and old.model.fusion_layers == 6
+            and old.model.train_vision_encoder
+        )
         adding_fusion = old.model.fusion_layers == 0 and config.model.fusion_layers > 0
         if adding_fusion:
             old.model.fusion_layers = config.model.fusion_layers
+        if adapting_piper:
+            for name in ("state_dim", "action_dim", "cameras"):
+                setattr(old.model, name, getattr(config.model, name))
         if (
             old.model != config.model
-            or old.data != config.data
-            or training_manifest(initial["manifest"]) != manifest(episodes)
+            or (not adapting_piper and (
+                old.data != config.data
+                or training_manifest(initial["manifest"]) != training_manifest(manifest(episodes))
+            ))
         ):
             raise ValueError("Initialization requires the same model and dataset")
     if saved:
         old = from_dict(saved["config"])
+        normalize_training_data_directory(old)
         # Extend the stopping step while preserving the original learning-rate horizon.
         lr_schedule_steps = saved.get("lr_schedule_steps", old.train.steps)
         if t.steps < old.train.steps:
@@ -264,10 +354,10 @@ def train(config, resume=None, init_checkpoint=None):
         config.model.revision = old.model.revision
         if (
             old.to_dict() != config.to_dict()
-            or training_manifest(saved["manifest"]) != manifest(episodes)
+            or training_manifest(saved["manifest"]) != training_manifest(manifest(episodes))
         ):
             raise ValueError("Resume config/data differs from checkpoint; start a new run")
-    source = saved if saved is not None else initial
+    source = saved if saved is not None else (None if adapting_piper else initial)
     # Keep the checkpoint's normalization when adding formerly held-out trajectories.
     stats = (
         {k: np.asarray(v, np.float32) for k, v in source["stats"].items()}
@@ -278,7 +368,15 @@ def train(config, resume=None, init_checkpoint=None):
     policy = Policy(config.model).to(device)
     if initial:
         initial_head, initial_weights = checkpoint_head(initial)
-        incompatible = policy.head.load_state_dict(initial_head, strict=not adding_fusion)
+        reset_keys = {"state_proj.0.weight", "state_proj.0.bias", "output.weight",
+                      "output.bias", "camera_embedding"} if adapting_piper else set()
+        if adapting_piper:
+            initial_head = {k: v for k, v in initial_head.items() if k not in reset_keys}
+        incompatible = policy.head.load_state_dict(initial_head, strict=not (adding_fusion or adapting_piper))
+        if adapting_piper and (
+            incompatible.unexpected_keys or set(incompatible.missing_keys) != reset_keys
+        ):
+            raise ValueError("Unexpected keys when initializing the PiPER action head")
         if adding_fusion and (
             incompatible.unexpected_keys
             or any(not key.startswith("fusion.") for key in incompatible.missing_keys)
@@ -295,6 +393,7 @@ def train(config, resume=None, init_checkpoint=None):
                     "optimizer_reset": True,
                     "weights": initial_weights,
                     "added_fusion_layers": config.model.fusion_layers if adding_fusion else 0,
+                    **({"reinitialized_head_keys": sorted(reset_keys)} if adapting_piper else {}),
                 },
                 indent=2,
             )
@@ -358,6 +457,7 @@ def train(config, resume=None, init_checkpoint=None):
     loader = DataLoader(
         dataset,
         sampler=sampler,
+        worker_init_fn=initialize_training_worker,
         generator=torch.Generator().manual_seed(t.seed),
         **common,
     )
@@ -386,7 +486,10 @@ def train(config, resume=None, init_checkpoint=None):
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
     started = time.monotonic()
-    with training_log_path(out).open("a", buffering=1) as log:
+    with training_stop_request() as stop, training_log_path(out).open("a", buffering=1) as log:
+        # Consume the temporary recovery checkpoint only after initialization succeeds.
+        if resume and Path(resume).name == "checkpoint_last.pt":
+            Path(resume).unlink()
         for step in range(start + 1, t.steps + 1):
             optimizer.zero_grad(set_to_none=True)
             train_loss = 0.0
@@ -444,6 +547,18 @@ def train(config, resume=None, init_checkpoint=None):
                 )
                 log.flush()
                 plot_loss(out)
+            if stop:
+                if step % t.save_every == 0 or step == t.steps:
+                    last = out / f"checkpoint_{step}.pt"
+                else:
+                    last = out / "checkpoint_last.pt"
+                    save_checkpoint(
+                        last, policy, optimizer, scheduler, scaler, config, stats, episodes,
+                        step, ema=ema, lr_schedule_steps=lr_schedule_steps,
+                    )
+                log.flush()
+                print(f"Training interrupted; saved step {step} to {last}", flush=True)
+                raise SystemExit(128 + stop[0])
     return out / f"checkpoint_{t.steps}.pt"
 
 

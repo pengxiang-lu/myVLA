@@ -1,0 +1,40 @@
+# V4: V2.2 regression architecture adapted to two RoboTwin PiPER arms.
+model:
+  backbone: models/clip-vit-base-patch16
+  revision: 57c216476eefef5ab752ec549e440a49ae4ae5f3
+  backend: clip
+  image_size: 224
+  hidden_dim: 256
+  layers: 4
+  heads: 8
+  chunk_size: 12
+  dropout: 0.1
+  fusion_layers: 6
+  state_dim: 14
+  action_dim: 14
+  cameras: 3
+  train_vision_encoder: true
+data:
+  directory: data/robotwin_piper_clean
+  pattern: '**/*.v4.zip'
+  flip_vertical: false
+  dataset: robotwin
+train:
+  output_dir: outputs/train/robotwin_piper_v4
+  device: cuda
+  precision: fp16
+  batch_size: 4
+  grad_accumulation: 16
+  workers: 2
+  steps: 40000
+  lr: 0.0001
+  weight_decay: 0.001
+  warmup_steps: 500
+  grad_clip: 1.0
+  save_every: 8000
+  log_every: 20
+  seed: 42
+  image_shift: 0
+  color_jitter: 0.0
+  ema_decay: 0.999
+  vision_lr: 1.0e-05

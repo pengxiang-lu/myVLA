@@ -1,6 +1,7 @@
 import hashlib
 import math
 from contextlib import nullcontext
+from dataclasses import replace
 
 import torch
 import torch.nn.functional as F
@@ -239,6 +240,10 @@ class FlowMatchingActionHead(ActionHead):
         if self.action_dim == 7:
             # Dataset stores LIBERO gripper in {0,1}; flow models signed {-1,+1}.
             targets[..., 6] = targets[..., 6] * 2 - 1
+        loss = self.flow_loss(memory, targets, mask)
+        return loss, {"flow": loss.detach()}
+
+    def flow_loss(self, memory, targets, mask):
         valid = mask.bool().unsqueeze(-1)
         targets = targets.masked_fill(~valid, 0)
         noise = torch.randn_like(targets).masked_fill(~valid, 0)
@@ -246,8 +251,7 @@ class FlowMatchingActionHead(ActionHead):
         noisy = torch.lerp(noise, targets, time[:, None, None])
         prediction = self.velocity(noisy, time, memory)
         error = (prediction.float() - (targets - noise)).square().mean(-1)
-        loss = error.masked_fill(~mask.bool(), 0).sum() / mask.sum().clamp_min(1)
-        return loss, {"flow": loss.detach()}
+        return error.masked_fill(~mask.bool(), 0).sum() / mask.sum().clamp_min(1)
 
     def sample(self, memory, noise=None):
         shape = (memory.shape[0], self.action_queries.shape[1], self.action_dim)
@@ -263,6 +267,33 @@ class FlowMatchingActionHead(ActionHead):
     def forward(self, vision, text, state, tokens=None, padding=None):
         memory = self.encode_context(vision, text, state, tokens, padding)
         return self.sample(memory)
+
+
+class FlowMatchingGripperActionHead(FlowMatchingActionHead):
+    """Flow over six pose coordinates and a separate binary gripper prediction."""
+
+    def __init__(self, config, vision_dim, text_dim):
+        super().__init__(replace(config, action_dim=6), vision_dim, text_dim)
+        self.gripper_output = nn.Linear(config.hidden_dim, 1)
+
+    def gripper_logits(self, memory):
+        # Decode once with clean queries so the gripper is independent of flow noise.
+        queries = self.action_queries.expand(memory.shape[0], -1, -1)
+        return self.gripper_output(self.decoder(queries, memory))
+
+    def loss(self, vision, text, state, targets, mask, tokens=None, padding=None):
+        memory = self.encode_context(vision, text, state, tokens, padding)
+        valid = mask.bool()
+        flow = self.flow_loss(memory, targets[..., :6].float(), mask)
+        labels = targets[..., 6].float().masked_fill(~valid, 0)
+        logits = self.gripper_logits(memory).squeeze(-1).float()
+        error = F.binary_cross_entropy_with_logits(logits, labels, reduction="none")
+        gripper = error.masked_fill(~valid, 0).sum() / mask.sum().clamp_min(1)
+        return flow + gripper, {"flow": flow.detach(), "gripper": gripper.detach()}
+
+    def forward(self, vision, text, state, tokens=None, padding=None):
+        memory = self.encode_context(vision, text, state, tokens, padding)
+        return torch.cat((self.sample(memory), self.gripper_logits(memory).float()), dim=-1)
 
 
 class DiffusionActionHead(ActionHead):
@@ -312,7 +343,11 @@ class DiffusionActionHead(ActionHead):
         shape = (memory.shape[0], self.action_queries.shape[1], self.action_dim)
         actions = (torch.randn(shape, device=memory.device, dtype=torch.float32)
                    if noise is None else noise.float().clone())
-        steps = torch.linspace(self.train_steps - 1, 0, self.inference_steps).round().long()
+        # Leading DDIM spacing: e.g. 90,80,...,0 for 100 training / 10 inference
+        # steps. Including the terminal cosine step (99) makes epsilon errors
+        # explode when reconstructing x0 because alpha_bar there is almost zero.
+        stride = self.train_steps // self.inference_steps
+        steps = torch.arange(self.inference_steps - 1, -1, -1) * stride
         for i, step in enumerate(steps.tolist()):
             timestep = torch.full((len(actions),), step, device=memory.device, dtype=torch.long)
             epsilon = self.predict_noise(actions, timestep, memory).float()
@@ -333,6 +368,7 @@ class Policy(nn.Module):
         super().__init__()
         self.backbone = FrozenCLIP(config)
         head = {"regression": ActionHead, "flow_matching": FlowMatchingActionHead,
+                "flow_matching_gripper": FlowMatchingGripperActionHead,
                 "diffusion": DiffusionActionHead}[config.action_head]
         self.head = head(config, self.backbone.vision_dim, self.backbone.text_dim)
 
@@ -352,8 +388,8 @@ def action_loss(predictions, targets, mask):
     predictions, targets = predictions.float(), targets.float()
     mask = mask.float()
     count = mask.sum().clamp_min(1)
-    if predictions.shape[-1] == 4:
-        # MetaWorld gripper is a continuous control, just like xyz.
+    if predictions.shape[-1] in (4, 14):
+        # MetaWorld and RoboTwin both use continuous gripper commands.
         loss = F.smooth_l1_loss(predictions, targets, reduction="none").mean(-1)
         loss = (loss * mask).sum() / count
         return loss, {"continuous": loss.detach()}

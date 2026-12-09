@@ -1,0 +1,43 @@
+# V2.2: six-layer fusion and trainable CLIP vision; text stays frozen.
+# MT50: one camera, 4D state/actions; effective batch size is 8 * 8 = 64.
+# Start with the same training schedule as the LIBERO-all V2.2 baseline.
+model:
+  backbone: models/clip-vit-base-patch16
+  revision: 57c216476eefef5ab752ec549e440a49ae4ae5f3
+  backend: clip
+  image_size: 224
+  hidden_dim: 256
+  layers: 4
+  heads: 8
+  chunk_size: 12
+  dropout: 0.1
+  fusion_layers: 6
+  state_dim: 4
+  action_dim: 4
+  cameras: 1
+  train_vision_encoder: true
+  action_head: regression
+data:
+  directory: data/metaworld_mt50
+  pattern: '*_demo.hdf5'
+  flip_vertical: false
+  dataset: metaworld
+train:
+  output_dir: outputs/train/metaworld_mt50_v2_2
+  device: cuda
+  precision: fp16
+  batch_size: 8
+  grad_accumulation: 8
+  workers: 2
+  steps: 40000
+  lr: 0.0001
+  weight_decay: 0.001
+  warmup_steps: 500
+  grad_clip: 1.0
+  save_every: 8000
+  log_every: 20
+  seed: 42
+  image_shift: 0
+  color_jitter: 0.0
+  ema_decay: 0.999
+  vision_lr: 0.00001

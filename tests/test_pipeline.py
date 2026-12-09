@@ -1,4 +1,5 @@
 import json
+import signal
 from pathlib import Path
 
 import h5py
@@ -318,6 +319,163 @@ def test_action_roundtrip_and_online_state():
     image[0] = 255
     expected = prepare_image(image[::-1].copy(), 8, False)
     torch.testing.assert_close(prepare_image(image, 8, True), expected)
+
+
+def test_resume_after_data_moved_with_symlink(config, tmp_path):
+    import os
+
+    source = next(Path(config.data.directory).glob("*.hdf5"))
+    stat = source.stat()
+    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns // 100 * 100 + 99))
+    checkpoint = train(config)
+    original = Path(config.data.directory)
+    moved = tmp_path / "shared" / "data"
+    moved.parent.mkdir()
+    original.rename(moved)
+    original.symlink_to(moved, target_is_directory=True)
+    source = next(moved.glob("*.hdf5"))
+    stat = source.stat()
+    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns // 100 * 100))
+    config.train.steps += 1
+    result = train(config, resume=checkpoint)
+    assert load_checkpoint(result)["step"] == config.train.steps
+    assert all(Path(e["path"]).is_relative_to(moved)
+               for e in load_checkpoint(result)["manifest"])
+
+    # A symlink must not hide modifications to the source data.
+    source = next(moved.glob("*.hdf5"))
+    stat = source.stat()
+    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+    config.train.steps += 1
+    with pytest.raises(ValueError, match="Resume config/data differs"):
+        train(config, resume=result)
+
+
+@pytest.mark.parametrize("save_every", [1, 10])
+def test_terminal_ctrl_c_with_dataloader_workers(config, tmp_path, save_every):
+    import os
+    import subprocess
+    import sys
+
+    import yaml
+
+    if os.name != "posix":
+        pytest.skip("Requires POSIX process-group signals")
+    config.train.workers = 2
+    config.train.save_every = save_every
+    config.train.ema_decay = 0.9
+    reference = load_checkpoint(train(config))
+    config.train.output_dir = str(tmp_path / "group_interrupted")
+    config_path = tmp_path / "group_config.yaml"
+    config_path.write_text(yaml.safe_dump(config.to_dict()))
+    script = '''
+import os, signal, sys, torch
+from myvla.config import load_config
+from myvla.model import Policy
+from myvla.train import train
+torch.set_num_threads(1)
+original = Policy.compute_loss
+sent = False
+def loss(self, *args, **kwargs):
+    global sent
+    result = original(self, *args, **kwargs)
+    if not sent:
+        sent = True
+        os.killpg(os.getpgrp(), signal.SIGINT)
+    return result
+Policy.compute_loss = loss
+train(load_config(sys.argv[1]))
+'''
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(config_path)],
+        start_new_session=True, capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 130, result.stdout + result.stderr
+    assert "exited unexpectedly" not in result.stderr
+    out = Path(config.train.output_dir)
+    last = out / "checkpoint_last.pt"
+    checkpoint = out / "checkpoint_1.pt" if save_every == 1 else last
+    assert last.exists() == (save_every != 1)
+    assert load_checkpoint(checkpoint)["step"] == 1
+    resumed = load_checkpoint(train(config, resume=checkpoint))
+    assert not last.exists()
+    for name in ("head", "ema_head"):
+        for key, value in reference[name].items():
+            torch.testing.assert_close(resumed[name][key], value, rtol=0, atol=0)
+    assert resumed["ema_updates"] == reference["ema_updates"]
+
+
+@pytest.mark.parametrize("stop_signal", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("save_every", [1, 10])
+def test_signal_checkpoint_last_resumes_exactly(
+    config, monkeypatch, tmp_path, stop_signal, save_every,
+):
+    config.train.save_every = save_every
+    config.train.ema_decay = 0.9
+    config.train.image_shift = 2
+    config.train.color_jitter = 0.1
+    config.model.train_vision_encoder = True
+    reference = load_checkpoint(train(config))
+    config.train.output_dir = str(tmp_path / "signal_stop")
+    original_loss = Policy.compute_loss
+    calls = []
+    handlers = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
+
+    def interrupted_loss(self, *args, **kwargs):
+        result = original_loss(self, *args, **kwargs)
+        calls.append(1)
+        if len(calls) == 1:
+            signal.raise_signal(stop_signal)
+        return result
+
+    with monkeypatch.context() as context:
+        context.setattr(Policy, "compute_loss", interrupted_loss)
+        with pytest.raises(SystemExit) as stopped:
+            train(config)
+    assert stopped.value.code == 128 + stop_signal
+    assert len(calls) == config.train.grad_accumulation
+    assert all(signal.getsignal(s) == handler for s, handler in handlers.items())
+    last = Path(config.train.output_dir) / "checkpoint_last.pt"
+    checkpoint = last if save_every == 10 else last.with_name("checkpoint_1.pt")
+    assert last.exists() == (save_every == 10)
+    assert load_checkpoint(checkpoint)["step"] == 1
+    assert not last.with_suffix(".pt.tmp").exists()
+    if last.exists():
+        # A rejected resume must not consume the only recovery checkpoint.
+        config.model.layers += 1
+        with pytest.raises(ValueError, match="Resume config/data differs"):
+            train(config, resume=last)
+        assert last.exists()
+        config.model.layers -= 1
+
+    def resumed_loss(self, *args, **kwargs):
+        assert not last.exists()
+        return original_loss(self, *args, **kwargs)
+
+    with monkeypatch.context() as context:
+        context.setattr(Policy, "compute_loss", resumed_loss)
+        resumed = load_checkpoint(train(config, resume=checkpoint))
+    assert not last.exists()
+    if save_every == 1:
+        assert checkpoint.exists()
+
+    def identical(actual, expected):
+        if isinstance(expected, torch.Tensor):
+            torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        elif isinstance(expected, dict):
+            assert actual.keys() == expected.keys()
+            for key in expected:
+                identical(actual[key], expected[key])
+        elif isinstance(expected, (list, tuple)):
+            assert len(actual) == len(expected)
+            for a, b in zip(actual, expected):
+                identical(a, b)
+        else:
+            assert actual == expected
+
+    for key in ("head", "vision", "optimizer", "scheduler", "scaler", "rng",
+                "ema_head", "ema_vision", "ema_updates", "step", "lr_schedule_steps"):
+        identical(resumed[key], reference[key])
 
 
 @pytest.mark.parametrize("augmentation", [False, True])

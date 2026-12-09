@@ -105,9 +105,10 @@ class Config:
 
     def validate(self):
         m, d, t = self.model, self.data, self.train
-        if d.dataset not in {"libero", "metaworld"}:
-            raise ValueError("data.dataset must be libero or metaworld")
-        expected = (8, 7, 2) if d.dataset == "libero" else (4, 4, 1)
+        shapes = {"libero": (8, 7, 2), "metaworld": (4, 4, 1), "robotwin": (14, 14, 3)}
+        if d.dataset not in shapes:
+            raise ValueError("data.dataset must be libero, metaworld or robotwin")
+        expected = shapes[d.dataset]
         if (m.state_dim, m.action_dim, m.cameras) != expected:
             raise ValueError(f"{d.dataset} requires state_dim/action_dim/cameras={expected}")
         if d.dataset == "metaworld" and d.flip_vertical:
@@ -118,8 +119,14 @@ class Config:
             raise ValueError("model.backend must be clip, siglip or tiny (offline smoke test)")
         if not isinstance(m.train_vision_encoder, bool):
             raise ValueError("train_vision_encoder must be a boolean")
-        if m.action_head not in {"regression", "flow_matching", "diffusion"}:
-            raise ValueError("action_head must be regression, flow_matching or diffusion")
+        if m.action_head not in {"regression", "flow_matching", "flow_matching_gripper", "diffusion"}:
+            raise ValueError(
+                "action_head must be regression, flow_matching, flow_matching_gripper or diffusion"
+            )
+        if m.action_head == "flow_matching_gripper" and d.dataset != "libero":
+            raise ValueError("flow_matching_gripper requires LIBERO's binary gripper actions")
+        if d.dataset == "robotwin" and (d.flip_vertical or m.action_head != "regression"):
+            raise ValueError("RoboTwin PiPER requires unflipped RGB and the regression action head")
         if type(m.flow_steps) is not int or m.flow_steps < 1:
             raise ValueError("flow_steps must be a positive integer")
         if type(m.diffusion_train_steps) is not int or m.diffusion_train_steps < 2:

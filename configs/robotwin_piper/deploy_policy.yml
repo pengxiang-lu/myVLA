@@ -1,0 +1,9 @@
+policy_name: myvla.robotwin_policy
+task_name: place_bread_basket
+task_config: piper_clean
+ckpt_setting: myvla_v4
+seed: 42
+instruction_type: unseen
+device: cuda
+weights: ema
+execute_steps: 4
