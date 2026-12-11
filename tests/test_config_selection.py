@@ -3,8 +3,8 @@ from pathlib import Path
 import pytest
 
 from myvla import cli
-from myvla import train as training
-from myvla.config import load_config
+from myvla.training import train as training
+from myvla.core.config import load_config
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs" / "libero_spatial"
 

@@ -35,7 +35,7 @@ V1、V1.1、V1.2 冻结 CLIP ViT-B/16 视觉编码器，V2、V2.1、V2.2、V2.3 
 | MetaWorld MT50 | 单路 `corner2` 相机；4 维状态为手部 XYZ 和夹爪开度。 | `[12, 4]`，每步为 XYZ 平移指令和连续夹爪指令，解码范围为 `[-1, 1]`。 |
 | RoboTwin 双 PiPER | 头部、左腕、右腕三路相机；14 维状态依次为左臂 6 个关节角、左夹爪开度、右臂 6 个关节角、右夹爪开度。 | `[12, 14]`，顺序与状态相同，每步给出目标关节角（rad）和归一化夹爪开度（0～1）。 |
 
-实现参考：[训练样本读取](../src/myvla/data.py)、[状态预处理与动作解码](../src/myvla/preprocess.py)、[各 Benchmark 的接口定义](../src/myvla/policy_client.py)。
+实现参考：[训练样本读取](../src/myvla/datasets/data.py)、[状态预处理与动作解码](../src/myvla/core/preprocess.py)、[各 Benchmark 的接口定义](../src/myvla/deployment/policy_client.py)。
 
 ## 二、V1、V2六个版本对比
 
@@ -88,6 +88,12 @@ V1、V1.1、V1.2 冻结 CLIP ViT-B/16 视觉编码器，V2、V2.1、V2.2、V2.3 
 | V2.1 | 18% | 70% | 88% | 86% | 85% |
 | V2.2 | 26% | 86% | 95% | 91% | 96% |
 | V2.3 | 25% | 86% | 90% | 90% | 88% |
+
+### V2.2_plus 独立夹爪分类头
+
+V2.2_plus 沿用 V2.2 的骨干和动作解码器。每个时间步的解码特征进入两个分支。线性层回归 6 维末端动作，独立的两层 MLP（256 → 256 → 1，中间使用 GELU）预测夹爪闭合 logit。训练时对有效时间步计算位姿 Smooth L1 和夹爪 BCEWithLogits，两项等权相加。推理时以 logit 0 为阈值，输出 12×7 动作块，夹爪闭合为 +1、张开为 −1。
+
+训练配置见 [LIBERO-Spatial](../configs/libero_spatial/train_cfg_v2_2_plus.yaml) 和 [LIBERO 四套件](../configs/libero_all/train_cfg_v2_2_plus.yaml)。
 
 ### V2.2 四套件联合训练评估
 

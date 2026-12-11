@@ -162,14 +162,14 @@ def show_block_progress(block, completed, total):
     bar = "━" * filled + "─" * (30 - filled)
     percent = 100 * completed // total
     prefix = "\r" if sys.stdout.isatty() else ""
-    print(f"{prefix}Block {block} {bar} {percent:3d}%  {int(finished)}/1",
+    print(f"{prefix}Block {block} {bar} {percent:3d}%  {completed:>{len(str(total))}}/{total}",
           end="\n" if finished else "", flush=True)
 
 
 def run(args, output):
     from franky import Affine, CartesianMotion, Gripper, Robot
-    hardware = json.loads(args.hardware.expanduser().read_text())
-    config = json.loads(args.mapping.expanduser().read_text())
+    config = json.loads(args.config.expanduser().read_text(encoding="utf-8"))
+    hardware = config["hardware"]
     lower, upper = (np.asarray(hardware[key], dtype=float) for key in ("workspace_min_m", "workspace_max_m"))
     if (lower.shape != (3,) or upper.shape != (3,) or not np.isfinite([lower, upper]).all()
             or not np.all(lower < upper)):
@@ -182,7 +182,7 @@ def run(args, output):
     robot, hand = Robot(hardware["host"]), Gripper(hardware["host"])
     _, tool = read_flange(robot)
     base_frame = policy.info["config"]["data"].get("libero_frame") == "base"
-    mapping = CartesianMapping(config, tool, base_frame=base_frame)
+    mapping = CartesianMapping(config["mapping"], tool, base_frame=base_frame)
     folder = output / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     folder.mkdir(parents=True)
     (folder / "run.txt").write_text(f"Command: {shlex.join(sys.argv)}\nPolicy: {policy.info['policy_id']}\n")

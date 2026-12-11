@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from .preprocess import normalize_actions, normalize_state, prepare_image
+from myvla.core.preprocess import normalize_actions, normalize_state, prepare_image
 
 
 @dataclass(frozen=True)

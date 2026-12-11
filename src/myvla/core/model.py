@@ -209,7 +209,22 @@ class ActionHead(nn.Module):
     def forward(self, vision, text, state, tokens=None, padding=None):
         memory = self.encode_context(vision, text, state, tokens, padding)
         queries = self.action_queries.expand(state.shape[0], -1, -1)
-        return self.output(self.decoder(queries, memory))
+        return self.predict_actions(self.decoder(queries, memory))
+
+    def predict_actions(self, features):
+        return self.output(features)
+
+
+class RegressionGripperActionHead(ActionHead):
+    """Regress pose and classify gripper state from the same decoded timestep."""
+
+    def __init__(self, config, vision_dim, text_dim):
+        super().__init__(replace(config, action_dim=6), vision_dim, text_dim)
+        d = config.hidden_dim
+        self.gripper_output = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
+
+    def predict_actions(self, features):
+        return torch.cat((self.output(features), self.gripper_output(features)), dim=-1)
 
 
 class FlowMatchingActionHead(ActionHead):
@@ -367,7 +382,8 @@ class Policy(nn.Module):
     def __init__(self, config):
         super().__init__()
         self.backbone = FrozenCLIP(config)
-        head = {"regression": ActionHead, "flow_matching": FlowMatchingActionHead,
+        head = {"regression": ActionHead, "regression_gripper": RegressionGripperActionHead,
+                "flow_matching": FlowMatchingActionHead,
                 "flow_matching_gripper": FlowMatchingGripperActionHead,
                 "diffusion": DiffusionActionHead}[config.action_head]
         self.head = head(config, self.backbone.vision_dim, self.backbone.text_dim)

@@ -5,10 +5,10 @@ import pytest
 import torch
 
 from myvla.cli import make_smoke_data
-from myvla.config import Config, DataConfig, ModelConfig, TrainConfig, from_dict, load_config
-from myvla.model import FlowMatchingActionHead, FlowMatchingGripperActionHead, Policy
-from myvla.preprocess import decode_actions
-from myvla.train import load_checkpoint, policy_from_checkpoint, train
+from myvla.core.config import Config, DataConfig, ModelConfig, TrainConfig, from_dict, load_config
+from myvla.core.model import FlowMatchingActionHead, FlowMatchingGripperActionHead, Policy
+from myvla.core.preprocess import decode_actions
+from myvla.training.train import load_checkpoint, policy_from_checkpoint, train
 
 torch.set_num_threads(1)
 ROOT = Path(__file__).resolve().parents[1]
@@ -149,9 +149,9 @@ def test_split_gripper_is_masked_and_independent_of_flow_noise(monkeypatch):
     torch.testing.assert_close(first[..., 6], second[..., 6])
 
 
-@pytest.mark.parametrize("action_head", ["flow_matching", "flow_matching_gripper"])
+@pytest.mark.parametrize("action_head", ["flow_matching", "flow_matching_gripper", "regression_gripper"])
 def test_training_resume_ema_and_checkpoint(tmp_path, monkeypatch, action_head):
-    monkeypatch.setattr("myvla.train.plot_loss", lambda _: None)
+    monkeypatch.setattr("myvla.training.train.plot_loss", lambda _: None)
     make_smoke_data(tmp_path / "data")
     config = Config(
         model=replace(tiny_model(), action_head=action_head),
@@ -170,8 +170,10 @@ def test_training_resume_ema_and_checkpoint(tmp_path, monkeypatch, action_head):
             torch.testing.assert_close(value, resumed[section][name], rtol=0, atol=0)
     for weights in ["raw", "ema"]:
         policy, restored, _, payload = policy_from_checkpoint(final, torch.device("cpu"), weights)
-        assert isinstance(policy.head, FlowMatchingActionHead)
+        assert restored.model.action_head == action_head
         assert restored.model.flow_steps == 2
+        if action_head.startswith("flow_matching"):
+            assert isinstance(policy.head, FlowMatchingActionHead)
         assert payload["inference_weights"] == weights
         with torch.no_grad():
             result = policy(torch.zeros(1, 2, 3, 16, 16), torch.zeros(1, 8), ["pick"])

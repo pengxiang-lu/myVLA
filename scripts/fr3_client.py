@@ -13,13 +13,13 @@ def main():
     parser.add_argument("--mode", choices=("preview", "rollout"), default="preview")
     parser.add_argument("--chunks", type=int, default=1)
     parser.add_argument("--video", action="store_true")
-    parser.add_argument("--hardware", type=Path, default=ROOT / "configs/fr3/hardware.json")
-    parser.add_argument("--mapping", type=Path, default=ROOT / "configs/fr3/mapping.json")
+    parser.add_argument("--config", type=Path, default=ROOT / "configs/fr3/config.json",
+                        help="FR3 硬件与坐标映射配置文件")
     args = parser.parse_args()
     if not args.instruction.strip() or args.chunks < 1:
         parser.error("请输入任务指令并设置正数 chunks")
     sys.path.insert(0, str(ROOT / "src"))
-    from myvla.fr3 import run
+    from myvla.deployment.fr3 import run
     run(args, ROOT / "outputs/eval/real/fr3")
 
 

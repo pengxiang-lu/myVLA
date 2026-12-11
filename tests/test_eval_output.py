@@ -1,6 +1,6 @@
 import pytest
 
-from myvla.eval_utils import prepare_eval_output
+from myvla.evaluation.eval_utils import prepare_eval_output
 
 
 def test_output_uses_checkpoint_step_and_keeps_parent(tmp_path):
@@ -46,7 +46,7 @@ def test_existing_reports_are_not_overwritten(tmp_path, filename):
 
 
 def make_progress(tmp_path, **overrides):
-    from myvla.eval_utils import EvaluationProgress
+    from myvla.evaluation.eval_utils import EvaluationProgress
 
     checkpoint = tmp_path / "checkpoint.pt"
     if not checkpoint.exists():

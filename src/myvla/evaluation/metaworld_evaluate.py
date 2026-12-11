@@ -10,12 +10,12 @@ import numpy as np
 import torch
 
 from .benchmark_client import BenchmarkController
-from .config import from_dict
-from .policy_client import DEFAULT_URL, PolicyClient
+from myvla.core.config import from_dict
+from myvla.deployment.policy_client import DEFAULT_URL, PolicyClient
 from .eval_utils import EvaluationProgress, prepare_eval_output
-from .metaworld_data import task_definitions, task_language
-from .preprocess import decode_actions, normalize_state, prepare_image
-from .train import policy_from_checkpoint, resolve_device, seed_everything
+from myvla.datasets.metaworld_data import task_definitions, task_language
+from myvla.core.preprocess import decode_actions, normalize_state, prepare_image
+from myvla.training.train import policy_from_checkpoint, resolve_device, seed_everything
 
 
 def import_metaworld():

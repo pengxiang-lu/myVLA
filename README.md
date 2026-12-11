@@ -104,6 +104,18 @@ UV_PROJECT_ENVIRONMENT=.venv-libero uv run --extra libero scripts/sim_smoke.py
 
 　　本机已有源码可使用 `export LIBERO_ROOT=/home/lpx/python-project/LIBERO`。仿真依赖由本项目管理，无需额外安装上游整份 requirements；仅训练 HDF5 数据时不需要启动模拟器。
 
+### 2.6 Franka FR3 部署
+
+​	已有 FR3 环境可直接复用。首次部署时，可在 Conda 中创建 Python 3.9 环境，并从工程内的依赖清单安装客户端依赖。
+
+```bash
+cd ~/myVLA
+conda create -n fr3 python=3.9 pip
+conda run -n fr3 python -m pip install -r configs/fr3/requirements.txt
+```
+
+　　先核对 [config.json](configs/fr3/config.json) 中 `hardware` 下的机械臂控制柜 IP、前视和腕部相机路径，以及 FR3 基座系下的工作空间范围。需要使用其他工位的配置时可传入 `--config 路径`。
+
 ## 三、训练
 
 ### 3.1 数据准备
@@ -199,16 +211,10 @@ HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
 
 　　该配置默认读取 `data/metaworld_mt50`，输出到 `outputs/train/metaworld_mt50_v2_2`。数据在其他位置时追加 `--data-dir /实际路径/metaworld_mt50`。使用已有 HDF5 时，`--data-dir` 指向实际存放 HDF5 的目录。其他版本可追加 `--dataset metaworld` 使用相同的数据目录。
 
-　　续训会核对检查点记录的数据格式和轨迹清单。旧检查点中的 `data/metaworld_mt50_raw` 会映射到 `data/metaworld_mt50`。V4 的旧路径 `data/robotwin_piper_prepared` 和 `data/robotwin_piper` 会映射到 `data/robotwin_piper_clean`。
-
-　　LeRobot 读取器按批次合并同一行组的图片请求，每个 DataLoader worker 最多使用两个图片读取线程，并单独缓存状态/动作。优化不改变采样顺序、不生成磁盘缓存，也不需要修改训练参数。更新读取器后，需要退出并恢复训练才能使用新代码；已有 Parquet 训练检查点可继续使用。图片仍以 Parquet 行组为单位解压，因此训练速度也取决于磁盘读取速度。
-
 ```bash
 HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
   --resume outputs/train/metaworld_mt50_v2_2/checkpoint_repacked.pt
 ```
-
-　　工具根据检查点定位数据，逐文件写入临时文件、比较全部字段与元数据，确认一致后原子替换，无需保留第二份完整数据。重排中断后可用原命令续做。全部通过后仅更新新检查点的数据指纹，保留模型、优化器、归一化统计和随机数等训练状态；原检查点不会覆盖。之后使用新检查点恢复，旧检查点的数据指纹不再匹配。状态/动作列按文件缓存，动作块仍严格限制在同一轨迹内。
 
 ### 3.5 参数设置与断点恢复
 
@@ -217,14 +223,12 @@ HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
 ```bash
 unset UV_PROJECT_ENVIRONMENT
 HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
-  --resume outputs/train/libero_all_v3_4/checkpoint_last.pt
+  --resume outputs/train/libero_all_v2_2/checkpoint_last.pt
 ```
 
 　　恢复时自动读取 checkpoint 中的配置，并从已完成步数继续到原定总步数；需要延长训练时追加 `--steps`，其值是累计目标步数。使用 `checkpoint_last.pt` 恢复时，配置校验和训练状态初始化成功后会自动删除该文件；恢复初始化失败则保留。定期保存的 `checkpoint_步数.pt` 不会自动删除。
 
 　　若中断时完成的训练步恰好达到 `save_every` 保存间隔（或最终训练步），则只保存 `checkpoint_步数.pt`，不重复生成 `checkpoint_last.pt`；下次使用该编号 checkpoint 恢复即可。
-
-　　多进程数据加载时，DataLoader 子进程忽略终端的 `Ctrl+C`，由训练主进程完成当前步并保存。使用 `SIGTERM` 时应只发送给训练主进程（`kill -TERM <训练主进程PID>`），不要同时终止数据加载子进程。
 
 　　若要从已有权重开始 EMA 微调，需使用开启 EMA 的配置和 `--init-checkpoint`，并指定新的输出目录；该操作重置优化器和 EMA 更新次数。有 EMA 的初始化 checkpoint 默认使用 EMA 权重作为微调起点。
 
@@ -258,9 +262,9 @@ HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
 ### 4.1 LIBERO 闭环评估
 
 ```bash
-# 终端一（策略机，在 myVLA 根目录运行）
+# 终端一（策略服务器）
 HF_HUB_OFFLINE=1 .venv/bin/python -m myvla.policy_server \
-  --checkpoint outputs/train/libero_all_v3_4/checkpoint_40000.pt
+  --checkpoint outputs/train/libero_all_v2_2/checkpoint_8000.pt
 
 # 终端二（仿真客户端）
 export UV_PROJECT_ENVIRONMENT=.venv-libero
@@ -268,7 +272,7 @@ export LIBERO_ROOT=/home/lpx/Ubuntu\ Project/LIBERO	# 如果LIBERO放在其他�
 HF_HUB_OFFLINE=1 MUJOCO_GL=egl uv run --extra libero src/myvla/evaluate.py \
   --policy-url http://127.0.0.1:8000 \
   --suite libero_all --episodes 10 --execute-steps 12 \
-  --output-dir outputs/eval/libero_all_v3_4
+  --output-dir outputs/eval/libero_all_v2_2
 ```
 
 　　将 `LIBERO_ROOT` 和 `--checkpoint` 改为实际路径。省略 `--tasks` 会评估整个套件；追加 `--tasks 0` 可仅评估单任务，追加 `--video`（或 `--videos`）保存视频到 `ckpt<步数>/seed<seed>/videos/`。Spatial 默认每任务 10 回合、每回合最多 220 个控制步，默认每次执行完整 12 步预测动作后重新观察；使用旧的 8 步 checkpoint 时，需显式设置 `--execute-steps 8` 或更小的值。
@@ -280,26 +284,20 @@ HF_HUB_OFFLINE=1 MUJOCO_GL=egl uv run --extra libero src/myvla/evaluate.py \
 --weights raw   # 使用原始权重
 ```
 
-​	评估的 `--suite` 支持 `libero_spatial`、`libero_object`、`libero_goal`、`libero_10` 和 `libero_all`，不再支持 `libero_90`。使用 `libero_all` 会按上述前四个套件的顺序依次评估同一个 checkpoint：
+​	评估的 `--suite` 支持 `libero_spatial`、`libero_object`、`libero_goal`、`libero_10` 和 `libero_all`，不再支持 `libero_90`。使用 `libero_all` 会按上述前四个套件的顺序依次评估同一个 checkpoint。
+
+​	也可以使用bash脚本：
 
 ```bash
-# 终端一（策略机，在 myVLA 根目录运行）
-HF_HUB_OFFLINE=1 .venv/bin/python -m myvla.policy_server \
-  --checkpoint outputs/train/libero_all_v2_2/checkpoint_10000.pt
-
-# 终端二（仿真客户端）
-HF_HUB_OFFLINE=1 MUJOCO_GL=egl uv run --extra libero src/myvla/evaluate.py \
-  --policy-url http://127.0.0.1:8000 \
+bash scripts/eval_libero.sh outputs/train/libero_all_v2_2/checkpoint_16000.pt \
   --suite libero_all --episodes 10 --execute-steps 12 \
   --output-dir outputs/eval/libero_all_v2_2
 ```
 
-​	每个套件的 `log.json`、`progress.json`、`episodes.jsonl` 和可选视频分别保存在 `ckpt10000/seed42/<套件名>/` 下，支持各自断点恢复，终端会输出各套件和全部任务的平均成功率。默认每个套件评估全部 10 个任务，共 400 回合；默认控制步上限依次为 220、280、300、520。显式传入的 `--tasks`、`--episodes`、`--execute-steps`、`--horizon` 和 `--seed` 会应用于全部四个套件。单套件评估的输出目录仍为 `ckpt<步数>/seed<seed>/`。
-
 ### 4.2 MetaWorld MT50 闭环评估
 
 ```bash
-# 终端一（策略机，在 myVLA 根目录运行）
+# 终端一（策略服务器）
 HF_HUB_OFFLINE=1 .venv/bin/python -m myvla.policy_server \
   --checkpoint outputs/train/metaworld_mt50_v2_2/checkpoint_40000.pt
 
@@ -318,9 +316,7 @@ HF_HUB_OFFLINE=1 MUJOCO_GL=egl uv run --extra mt50 src/myvla/evaluate.py \
 
 ### 4.3 RoboTwin 2.0 双 PiPER 闭环评估
 
-​	在策略机的 myVLA 环境加载 V4 权重，在客户端使用已配置的 RoboTwin 仿真环境。
-
-先选一个任务试跑 5 回合。
+​	在策略机的 myVLA 环境加载 V4 权重，在客户端使用已配置的 RoboTwin 仿真环境。先选一个任务试跑 5 回合。
 
 ```bash
 # 终端一（策略机，在 myVLA 根目录运行）
@@ -373,43 +369,33 @@ HF_HUB_OFFLINE=1 uv run scripts/measure_inference_time.py \
 
 ### 4.5 真机评估
 
-​	策略机运行 myVLA 推理服务，Spark 本机运行 FR3 客户端。两台机器通过 HTTP 通信。以下命令中的 `POLICY_IP` 需替换为 Spark 能访问的策略机局域网地址。
+​	策略服务器运行 myVLA 推理服务，真机客户端运行 FR3 客户端。两台机器通过 HTTP 通信。以下命令中的 `POLICY_IP` 需替换为真机客户端能访问的策略机局域网地址。
 
-​	在 **myVLA 策略机**上运行下面命令获取策略机局域网IP：
+​	在**策略服务器**上运行下面命令获取服务器局域网IP：
 
 ```bash
 ip -4 -br addr
 ```
 
-​	**策略机**：在 myVLA 根目录运行 LIBERO 策略，监听该网卡的 8000 端口。
+​	**策略服务器**：在 myVLA 根目录运行 LIBERO 策略，监听该网卡的 8000 端口。
 
 ```bash
-POLICY_IP=策略机局域网IP
+POLICY_IP=10.204.33.195
 .venv/bin/python -m myvla.policy_server --host "$POLICY_IP" --port 8000 \
-  --checkpoint outputs/train/libero_all_v3/checkpoint_16000.pt
+  --checkpoint outputs/train/libero_all_v2_2/checkpoint_24000.pt
 ```
 
-​	**Spark**：在本机准备 myVLA 工程和 FR3 的 robot_api 工程（默认 `~/robot_api`，可用 `--robot-dir` 指定）。进入 myVLA 根目录，直接调用 robot_api 使用的 FR3 解释器：
+　　**真机客户端**在 FR3 主机的 myVLA 根目录运行。客户端直接使用 `franky-control` 读取机器人状态并执行动作，使用 OpenCV 采集相机图像。部署时只需准备 myVLA 工程和 FR3 Python 环境。
+
+　　坐标映射和动作参数位于同一文件的 `mapping` 下。客户端从策略服务读取检查点的坐标配置。基座系模型直接使用 FR3 基座系，世界系模型使用 `policy_world_T_fr3_base` 将 FR3 基座系下的位姿换算到策略世界系。`flange_T_policy_tcp` 默认设为 `"F_T_EE"`，启动时从 FR3 控制柜读取末端变换。动作缩放和步长也由该文件配置。
+
+　　在真机主机打开终端，把 `POLICY_IP` 换成策略服务器的可达地址。如果 FR3 环境的解释器安装在其他目录，将 `FR3_PYTHON` 指向实际的 Python。
 
 ```bash
 cd ~/myVLA
-POLICY_IP=策略机局域网IP
-"${FR3_PYTHON:-$HOME/miniconda3/envs/fr3/bin/python}" scripts/fr3_client.py --policy-url "http://${POLICY_IP}:8000" --instruction 'pick up the bread'
+POLICY_IP=策略服务器局域网IP
+FR3_PYTHON="${FR3_PYTHON:-$HOME/miniconda3/envs/fr3/bin/python}"
+"$FR3_PYTHON" scripts/fr3_client.py --policy-url "http://${POLICY_IP}:8000" --instruction 'pick up the bread' --mode rollout --chunks 20
 ```
 
-​	客户端从工程内的 `configs/fr3/mapping.json` 读取工位标定。默认 `preview` 读取前视、腕部图像、末端位姿和夹爪开度并请求推理。两个矩阵尚未填写时，预览使用 FR3 基座系下控制柜配置的末端位姿，打印原始策略动作以验证链路。此时预测值仅供通信检查。
-
-​	在当前工位测得变换后，将两个 `null` 填为 4×4 齐次矩阵（平移单位 m）。`policy_world_T_fr3_base` 把基座坐标变换到策略世界坐标，`flange_T_policy_tcp` 把策略 TCP 坐标变换到法兰坐标。其余字段按本项目 LIBERO 默认 OSC_POSE 控制器填写：每单位动作平移 0.05 m、旋转 0.5 rad，步长 0.05 s。使用不同训练控制器时同步修改。前视与腕部相机应对应训练视角。
-
-## 附：
-
-​	百度飞桨AI Studio的uv安装：
-
-```bash
-pip install uv				
-	
-alias uv='python -m uv'		
-uv --version
-```
-
-​	若直接使用 Python，训练使用 `.venv/bin/python`，LIBERO 评估使用 `.venv-libero/bin/python`，MT50 评估使用 `.venv-mt50/bin/python`。
+　　`preview` 读取图像和状态，打印预测动作转换后的法兰目标。实际评估时将 `--mode preview` 改为 `--mode rollout`。每轮预测的整个动作块按顺序执行完后，客户端再采集下一次观测。`--chunks` 指定预测块数，终端每个 Block 显示一行进度条。日志保存在 `outputs/eval/real/fr3/` 下的本次运行目录，追加 `--video` 会在同一目录保存录像。

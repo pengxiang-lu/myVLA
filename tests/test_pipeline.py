@@ -8,11 +8,11 @@ import pytest
 import torch
 
 from myvla.cli import make_smoke_data
-from myvla.config import Config, DataConfig, ModelConfig, TrainConfig, load_config
-from myvla.data import LiberoDataset, compute_stats, manifest, raw_state, scan_episodes
-from myvla.evaluate import Controller, run_episode
-from myvla.model import Policy, action_loss
-from myvla.preprocess import (
+from myvla.core.config import Config, DataConfig, ModelConfig, TrainConfig, load_config
+from myvla.datasets.data import LiberoDataset, compute_stats, manifest, raw_state, scan_episodes
+from myvla.evaluation.evaluate import Controller, run_episode
+from myvla.core.model import Policy, action_loss
+from myvla.core.preprocess import (
     CLIP_MEAN,
     CLIP_STD,
     augment_images,
@@ -22,7 +22,7 @@ from myvla.preprocess import (
     quat_to_axis_angle,
     state_from_observation,
 )
-from myvla.train import load_checkpoint, policy_from_checkpoint, train
+from myvla.training.train import load_checkpoint, policy_from_checkpoint, train
 
 torch.set_num_threads(1)
 
@@ -118,7 +118,7 @@ def test_single_demonstration_can_train(config):
 
 @pytest.mark.parametrize("device_name", ["cuda", "cuda:1"])
 def test_training_detects_selected_gpu(config, monkeypatch, device_name):
-    import myvla.train as training
+    import myvla.training.train as training
 
     config.train.device = device_name
     config.train.precision = "fp32"
@@ -161,7 +161,7 @@ def test_resume_renames_legacy_training_log_and_preserves_history(config):
 
 
 def test_numbered_checkpoints_keep_intervals_final_step_and_resume(config, monkeypatch):
-    import myvla.train as training
+    import myvla.training.train as training
 
     monkeypatch.setattr(training, "plot_loss", lambda _: None)
     config.train.steps = 5
@@ -370,9 +370,9 @@ def test_terminal_ctrl_c_with_dataloader_workers(config, tmp_path, save_every):
     config_path.write_text(yaml.safe_dump(config.to_dict()))
     script = '''
 import os, signal, sys, torch
-from myvla.config import load_config
-from myvla.model import Policy
-from myvla.train import train
+from myvla.core.config import load_config
+from myvla.core.model import Policy
+from myvla.training.train import train
 torch.set_num_threads(1)
 original = Policy.compute_loss
 sent = False
@@ -485,7 +485,7 @@ def test_signal_checkpoint_last_resumes_exactly(
 def test_resume_matches_uninterrupted_training(
     config, monkeypatch, tmp_path, augmentation, fusion_layers, ema_decay, train_vision
 ):
-    import myvla.train as training
+    import myvla.training.train as training
 
     config.model.fusion_layers = fusion_layers
     config.train.ema_decay = ema_decay
@@ -557,7 +557,7 @@ def test_resume_matches_uninterrupted_training(
 def test_extend_completed_run_preserves_optimizer_ema_and_original_lr_schedule(
     config, monkeypatch, tmp_path, fusion_layers, train_vision, legacy
 ):
-    import myvla.train as training
+    import myvla.training.train as training
 
     # Keep this integration test focused on training state, not plotting.
     monkeypatch.setattr(training, "plot_loss", lambda _: None)
@@ -724,7 +724,7 @@ def test_controller_replans_and_clears_episode_queue(config):
 
 
 def test_fusion_preserves_initial_policy_and_masks_padding(config):
-    from myvla.model import VisionLanguageFusion
+    from myvla.core.model import VisionLanguageFusion
 
     baseline = Policy(config.model).eval()
     config.model.fusion_layers = 2

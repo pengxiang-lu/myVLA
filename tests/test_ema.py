@@ -2,9 +2,9 @@ import pytest
 import torch
 from torch import nn
 
-from myvla.config import Config
-from myvla.ema import HeadEMA
-from myvla.train import checkpoint_head
+from myvla.core.config import Config
+from myvla.training.ema import HeadEMA
+from myvla.training.train import checkpoint_head
 
 
 def test_ema_average_has_independent_storage_and_restores_head_after_failure():

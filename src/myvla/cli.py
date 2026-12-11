@@ -8,10 +8,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .config import Config, DataConfig, ModelConfig, TrainConfig
-from .data import compute_stats, manifest, scan_episodes
-from .evaluate import SUITE_CHOICES
-from .train import add_train_arguments, policy_from_checkpoint, run_training, train
+from myvla.core.config import Config, DataConfig, ModelConfig, TrainConfig
+from myvla.datasets.data import compute_stats, manifest, scan_episodes
+from myvla.evaluation.evaluate import SUITE_CHOICES
+from myvla.training.train import add_train_arguments, policy_from_checkpoint, run_training, train
 
 
 def doctor():
@@ -114,8 +114,8 @@ def smoke(output):
 def sim_smoke(libero_root, gl):
     import os
 
-    from .libero_runtime import load_init_states, setup_libero
-    from .preprocess import state_from_observation
+    from myvla.evaluation.libero_runtime import load_init_states, setup_libero
+    from myvla.core.preprocess import state_from_observation
 
     os.environ["MUJOCO_GL"] = gl
     info = setup_libero(libero_root)
@@ -261,14 +261,14 @@ def main(argv=None):
             )
         )
     elif args.command == "convert-metaworld":
-        from .metaworld_data import convert_metaworld
+        from myvla.datasets.metaworld_data import convert_metaworld
 
         report = convert_metaworld(
             args.source, args.output, args.tasks, args.max_episodes, args.image_size
         )
         print(json.dumps(report, indent=2))
     elif args.command == "eval-metaworld":
-        from .metaworld_evaluate import evaluate_metaworld
+        from myvla.evaluation.metaworld_evaluate import evaluate_metaworld
 
         evaluate_metaworld(
             args.checkpoint or args.policy_url,
@@ -286,7 +286,7 @@ def main(argv=None):
     elif args.command == "train":
         run_training(args, parser, trainer=train)
     elif args.command == "eval":
-        from .evaluate import evaluate
+        from myvla.evaluation.evaluate import evaluate
 
         evaluate(
             args.checkpoint or args.policy_url,
@@ -308,7 +308,7 @@ def main(argv=None):
         if args.max_workers < 1:
             parser.error("--max-workers must be positive")
         if args.suite == "robotwin_clean":
-            from .prepare_robotwin import download_and_prepare
+            from myvla.datasets.prepare_robotwin import download_and_prepare
 
             download_and_prepare(args.directory, args.max_workers, args.endpoint)
             return

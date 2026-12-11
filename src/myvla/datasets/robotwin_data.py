@@ -10,7 +10,7 @@ import torch
 from PIL import Image
 
 from .data import Episode
-from .preprocess import prepare_image
+from myvla.core.preprocess import prepare_image
 
 CAMERAS = ("head_camera", "left_camera", "right_camera")
 JOINTS = "joint_action/vector"

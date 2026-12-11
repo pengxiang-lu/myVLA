@@ -12,7 +12,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from myvla.train import amp_context, policy_from_checkpoint, resolve_device, seed_everything
+from myvla.training.train import amp_context, policy_from_checkpoint, resolve_device, seed_everything
 
 ROOT = Path(__file__).resolve().parents[1]
 

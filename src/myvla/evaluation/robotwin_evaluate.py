@@ -11,7 +11,7 @@ import yaml
 
 from .eval_utils import atomic_write, prepare_eval_output
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 CONFIG_ROOT = PROJECT_ROOT / "configs" / "robotwin_piper"
 
 
@@ -49,7 +49,7 @@ def evaluate_robotwin(
     else:
         shutil.copyfile(scene_source, scene)
 
-    from .policy_client import PolicyClient
+    from myvla.deployment.policy_client import PolicyClient
     remote = PolicyClient(checkpoint, "robotwin") if str(checkpoint).startswith(("http://", "https://")) else None
     if not remote:
         checkpoint = Path(checkpoint).resolve()

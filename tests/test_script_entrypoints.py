@@ -3,14 +3,15 @@ from pathlib import Path
 
 import pytest
 
-from myvla import evaluate as libero_evaluation
-from myvla import metaworld_evaluate
+from myvla.evaluation import evaluate as libero_evaluation
+from myvla.evaluation import metaworld_evaluate
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def load_script(name):
-    return importlib.import_module(f"myvla.{name}")
+    package = {"train": "training", "evaluate": "evaluation"}.get(name)
+    return importlib.import_module(f"myvla.{package}.{name}" if package else f"myvla.{name}")
 
 
 @pytest.mark.parametrize("override", [None, "outputs/train/continued"])

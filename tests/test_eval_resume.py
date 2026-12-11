@@ -7,9 +7,9 @@ from types import ModuleType, SimpleNamespace
 import numpy as np
 import pytest
 
-from myvla import evaluate as libero_eval
-from myvla import metaworld_evaluate as meta_eval
-from myvla.config import Config
+from myvla.evaluation import evaluate as libero_eval
+from myvla.evaluation import metaworld_evaluate as meta_eval
+from myvla.core.config import Config
 
 
 @pytest.mark.parametrize("backend", ["libero", "metaworld_lerobot", "metaworld_benchmark"])

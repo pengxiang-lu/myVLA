@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 import torch
 
-from myvla.config import Config, ModelConfig
-from myvla.model import Policy
-from myvla.preprocess import decode_actions
+from myvla.core.config import Config, ModelConfig
+from myvla.core.model import Policy
+from myvla.core.preprocess import decode_actions
 
 spec = importlib.util.spec_from_file_location(
     "measure_inference_time",

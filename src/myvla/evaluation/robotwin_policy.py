@@ -7,7 +7,7 @@ import numpy as np
 
 def get_model(args):
     if args.get("policy_url"):
-        from .policy_client import PolicyClient
+        from myvla.deployment.policy_client import PolicyClient
         client = PolicyClient(args["policy_url"], "robotwin")
         steps = int(args.get("execute_steps", 4))
         if (args["left_arm_dim"], args["right_arm_dim"]) != (6, 6) or not 1 <= steps <= client.info["chunk_size"]:
@@ -15,11 +15,11 @@ def get_model(args):
         if client.info["policy_id"] != args["policy_id"]:
             raise ValueError("Server checkpoint changed")
         return client, steps
-    from .train import policy_from_checkpoint, resolve_device
+    from myvla.training.train import policy_from_checkpoint, resolve_device
     device = resolve_device(args.get("device", "cuda"))
     policy, config, stats, _ = policy_from_checkpoint(
         args["checkpoint"], device, weights=args.get("weights", "auto"),
-        backbone_root=Path(__file__).resolve().parents[2],
+        backbone_root=Path(__file__).resolve().parents[3],
     )
     if config.data.dataset != "robotwin":
         raise ValueError("RoboTwin evaluation requires a V4 PiPER checkpoint")
@@ -40,8 +40,8 @@ def eval(task_env, model, observation):
                                  task_env.get_instruction())[:steps]
     else:
         import torch
-        from .preprocess import decode_actions, normalize_state
-        from .robotwin_data import camera_images
+        from myvla.core.preprocess import decode_actions, normalize_state
+        from myvla.datasets.robotwin_data import camera_images
 
         policy, config, stats, device, execute_steps = model
         images = camera_images(observation["observation"], config.model.image_size)

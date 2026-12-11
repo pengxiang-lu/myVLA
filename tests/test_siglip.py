@@ -7,10 +7,10 @@ import torch
 from transformers import SiglipConfig, SiglipModel
 
 from myvla.cli import make_smoke_data
-from myvla.config import Config, DataConfig, TrainConfig, load_config
-from myvla.model import ActionHead, FlowMatchingActionHead, Policy
-from myvla.preprocess import CLIP_MEAN, CLIP_STD
-from myvla.train import load_checkpoint, policy_from_checkpoint, train
+from myvla.core.config import Config, DataConfig, TrainConfig, load_config
+from myvla.core.model import ActionHead, FlowMatchingActionHead, Policy
+from myvla.core.preprocess import CLIP_MEAN, CLIP_STD
+from myvla.training.train import load_checkpoint, policy_from_checkpoint, train
 
 ROOT = Path(__file__).resolve().parents[1]
 torch.set_num_threads(1)
@@ -38,9 +38,9 @@ def offline_siglip(monkeypatch):
                     "attention_mask": torch.tensor([[1] * len(language[:63]) +
                                                      [0] * (64 - len(language[:63]))])}
 
-    monkeypatch.setattr("myvla.model.SiglipModel.from_pretrained",
+    monkeypatch.setattr("myvla.core.model.SiglipModel.from_pretrained",
                         lambda *a, **kw: deepcopy(template))
-    monkeypatch.setattr("myvla.model.AutoTokenizer.from_pretrained",
+    monkeypatch.setattr("myvla.core.model.AutoTokenizer.from_pretrained",
                         lambda *a, **kw: Tokenizer())
     config = load_config(ROOT / "configs/libero_spatial/train_cfg_v3_1.yaml")
     config.model.hidden_dim = 16
@@ -108,7 +108,7 @@ def test_siglip_checkpoint_resume_ema_and_uncached_inference(
                                                 ROOT / "scripts/measure_inference_time.py")
     benchmark = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(benchmark)
-    monkeypatch.setattr("myvla.train.plot_loss", lambda _: None)
+    monkeypatch.setattr("myvla.training.train.plot_loss", lambda _: None)
     make_smoke_data(tmp_path / "data")
     offline_siglip.model.action_head = action_head
     offline_siglip.model.flow_steps = 2

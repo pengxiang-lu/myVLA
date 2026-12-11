@@ -8,13 +8,13 @@ import pytest
 import torch
 from PIL import Image
 
-from myvla.config import Config, DataConfig, ModelConfig, TrainConfig
-from myvla.data import LiberoDataset, compute_stats, scan_episodes
-from myvla.metaworld_data import convert_metaworld, task_definitions, task_language
-from myvla.metaworld_evaluate import MetaWorldController, render_rgb, run_episode
-from myvla.model import action_loss
-from myvla.preprocess import decode_actions, normalize_actions
-from myvla.train import policy_from_checkpoint, train
+from myvla.core.config import Config, DataConfig, ModelConfig, TrainConfig
+from myvla.datasets.data import LiberoDataset, compute_stats, scan_episodes
+from myvla.datasets.metaworld_data import convert_metaworld, task_definitions, task_language
+from myvla.evaluation.metaworld_evaluate import MetaWorldController, render_rgb, run_episode
+from myvla.core.model import action_loss
+from myvla.core.preprocess import decode_actions, normalize_actions
+from myvla.training.train import policy_from_checkpoint, train
 
 
 @pytest.fixture
@@ -156,7 +156,7 @@ def test_mt50_continuous_loss_and_padding():
 
 
 def test_mt50_training_resume_and_inference(mt50_config, tmp_path, monkeypatch):
-    import myvla.train as training
+    import myvla.training.train as training
 
     config = mt50_config
     reference_path = train(config)
@@ -280,7 +280,7 @@ def test_native_lerobot_train_resume(raw_mt50, mt50_config):
 def test_native_batched_reads_preserve_order_and_coalesce(raw_mt50, mt50_config, monkeypatch):
     from dataclasses import replace
 
-    from myvla.lerobot_data import LeRobotReader
+    from myvla.datasets.lerobot_data import LeRobotReader
 
     config = mt50_config
     data = replace(config.data, directory=str(raw_mt50))
@@ -343,7 +343,7 @@ def test_native_batched_dataloader_workers(raw_mt50, mt50_config, context):
 
 @pytest.mark.parametrize("interrupted", [False, True])
 def test_repack_preserves_samples_and_exact_resume(raw_mt50, mt50_config, monkeypatch, interrupted):
-    import myvla.repack_lerobot as module
+    import myvla.datasets.repack_lerobot as module
 
     config = mt50_config
     config.data.directory = str(raw_mt50)

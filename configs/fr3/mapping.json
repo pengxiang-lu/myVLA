@@ -1,7 +1,0 @@
-{
-  "policy_world_T_fr3_base": [[1, 0, 0, -0.66], [0, 1, 0, 0], [0, 0, 1, 0.912], [0, 0, 0, 1]],
-  "flange_T_policy_tcp": "F_T_EE",
-  "meters_per_unit": 0.05,
-  "radians_per_unit": 0.5,
-  "dt": 0.05
-}

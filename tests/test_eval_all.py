@@ -7,8 +7,8 @@ from types import ModuleType, SimpleNamespace
 import numpy as np
 import pytest
 
-from myvla import evaluate as evaluation
-from myvla.config import Config
+from myvla.evaluation import evaluate as evaluation
+from myvla.core.config import Config
 
 SUITES = ("libero_spatial", "libero_object", "libero_goal", "libero_10")
 

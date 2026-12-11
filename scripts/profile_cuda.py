@@ -10,8 +10,8 @@ import time
 import torch
 from transformers import CLIPConfig, CLIPModel
 
-from myvla.config import ModelConfig
-from myvla.model import ActionHead, action_loss
+from myvla.core.config import ModelConfig
+from myvla.core.model import ActionHead, action_loss
 
 
 def main():

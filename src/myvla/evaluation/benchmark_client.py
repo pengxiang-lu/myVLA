@@ -1,7 +1,7 @@
 """Convert simulator observations to the shared policy contract."""
 import numpy as np
 
-from .preprocess import state_from_observation
+from myvla.core.preprocess import state_from_observation
 
 
 class BenchmarkController:

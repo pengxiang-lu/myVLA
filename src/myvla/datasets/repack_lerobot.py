@@ -12,10 +12,10 @@ from pathlib import Path
 
 import torch
 
-from .config import from_dict
+from myvla.core.config import from_dict
 from .data import manifest, scan_episodes
 from .metaworld_data import parquet_module
-from .train import load_checkpoint, training_manifest
+from myvla.training.train import load_checkpoint, training_manifest
 
 
 def digest(path):

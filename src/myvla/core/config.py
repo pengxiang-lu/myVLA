@@ -123,12 +123,12 @@ class Config:
             raise ValueError("model.backend must be clip, siglip or tiny (offline smoke test)")
         if not isinstance(m.train_vision_encoder, bool):
             raise ValueError("train_vision_encoder must be a boolean")
-        if m.action_head not in {"regression", "flow_matching", "flow_matching_gripper", "diffusion"}:
+        if m.action_head not in {"regression", "regression_gripper", "flow_matching", "flow_matching_gripper", "diffusion"}:
             raise ValueError(
-                "action_head must be regression, flow_matching, flow_matching_gripper or diffusion"
+                "action_head must be regression, regression_gripper, flow_matching, flow_matching_gripper or diffusion"
             )
-        if m.action_head == "flow_matching_gripper" and d.dataset != "libero":
-            raise ValueError("flow_matching_gripper requires LIBERO's binary gripper actions")
+        if m.action_head in {"regression_gripper", "flow_matching_gripper"} and d.dataset != "libero":
+            raise ValueError(f"{m.action_head} requires LIBERO's binary gripper actions")
         if d.dataset == "robotwin" and (d.flip_vertical or m.action_head != "regression"):
             raise ValueError("RoboTwin PiPER requires unflipped RGB and the regression action head")
         if type(m.flow_steps) is not int or m.flow_steps < 1:

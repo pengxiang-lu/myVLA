@@ -5,10 +5,10 @@ import pytest
 import torch
 
 from myvla.cli import make_smoke_data
-from myvla.config import Config, DataConfig, ModelConfig, TrainConfig, from_dict, load_config
-from myvla.model import DiffusionActionHead, Policy
-from myvla.preprocess import decode_actions
-from myvla.train import load_checkpoint, policy_from_checkpoint, train
+from myvla.core.config import Config, DataConfig, ModelConfig, TrainConfig, from_dict, load_config
+from myvla.core.model import DiffusionActionHead, Policy
+from myvla.core.preprocess import decode_actions
+from myvla.training.train import load_checkpoint, policy_from_checkpoint, train
 
 torch.set_num_threads(1)
 ROOT = Path(__file__).resolve().parents[1]
@@ -133,7 +133,7 @@ def test_default_sampling_avoids_terminal_noise_amplification(monkeypatch):
 
 
 def test_training_resume_ema_and_checkpoint(tmp_path, monkeypatch):
-    monkeypatch.setattr("myvla.train.plot_loss", lambda _: None)
+    monkeypatch.setattr("myvla.training.train.plot_loss", lambda _: None)
     make_smoke_data(tmp_path / "data")
     config = Config(
         model=tiny_model(), data=DataConfig(directory=str(tmp_path / "data")),

@@ -12,7 +12,7 @@ from zipfile import ZipFile
 import h5py
 import numpy as np
 
-from .eval_utils import atomic_write
+from myvla.evaluation.eval_utils import atomic_write
 from .robotwin_data import CAMERAS, FORMAT, JOINTS
 
 REPO_ID = "TianxingChen/RoboTwin2.0"
