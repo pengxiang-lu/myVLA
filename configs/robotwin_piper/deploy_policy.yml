@@ -1,7 +1,7 @@
 policy_name: myvla.evaluation.robotwin_policy
 task_name: place_bread_basket
 task_config: piper_clean
-ckpt_setting: myvla_v4
+ckpt_setting: myvla_clip_joint_reg
 seed: 42
 instruction_type: unseen
 device: cuda

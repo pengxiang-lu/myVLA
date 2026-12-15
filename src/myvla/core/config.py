@@ -37,7 +37,7 @@ class DataConfig:
 
 @dataclass
 class TrainConfig:
-    output_dir: str = "outputs/train/libero_spatial_v1"
+    output_dir: str = "outputs/train/libero_spatial_clip_reg_frozen_f0"
     device: str = "cuda"
     gpu_name: str | None = None  # Detected at runtime; null for CPU training.
     precision: str = "fp16"
@@ -73,19 +73,21 @@ class Config:
         meta = dataset == "metaworld"
         suite = "metaworld_mt50" if meta else "libero_spatial"
         if self.model.action_head == "diffusion":
-            model_version = "v3_3"
+            model_version = "clip_diff"
         elif self.model.backend == "siglip":
-            model_version = "v3_2" if self.model.action_head == "flow_matching" else "v3_1"
+            model_version = "siglip_fm" if self.model.action_head == "flow_matching" else "siglip_reg"
         elif self.model.action_head == "flow_matching":
-            model_version = "v3"
+            model_version = "clip_fm"
         elif self.model.train_vision_encoder:
-            model_version = {0: "v2", 2: "v2_1", 6: "v2_2", 8: "v2_3"}.get(
-                self.model.fusion_layers, "v2"
+            model_version = {0: "clip_reg_f0", 2: "clip_reg_f2", 6: "clip_reg", 8: "clip_reg_f8"}.get(
+                self.model.fusion_layers, "clip_reg_f0"
             )
+            if model_version == "clip_reg" and self.model.layers == 8:
+                model_version = "clip_reg_8d"
         elif self.model.fusion_layers == 2:
-            model_version = "v1_1"
+            model_version = "clip_reg_frozen_f2"
         else:
-            model_version = "v1_2" if self.model.fusion_layers else "v1"
+            model_version = "clip_reg_frozen_f6" if self.model.fusion_layers else "clip_reg_frozen_f0"
         return replace(
             self,
             model=replace(
@@ -100,18 +102,17 @@ class Config:
                 directory=f"data/{suite}",
                 pattern="*_demo.hdf5",
                 flip_vertical=not meta,
-                libero_frame="world" if meta else "base",
             ),
             train=replace(self.train, output_dir=f"outputs/train/{suite}_{model_version}"),
         ).validate()
 
-    def validate(self):
+    def validate(self, *, allow_legacy_base=False):
         m, d, t = self.model, self.data, self.train
         shapes = {"libero": (8, 7, 2), "metaworld": (4, 4, 1), "robotwin": (14, 14, 3)}
         if d.dataset not in shapes:
             raise ValueError("data.dataset must be libero, metaworld or robotwin")
-        if d.libero_frame not in {"world", "base"} or (d.dataset != "libero" and d.libero_frame != "world"):
-            raise ValueError("data.libero_frame must be world, or base for LIBERO")
+        if d.libero_frame != "world" and not (allow_legacy_base and d.dataset == "libero" and d.libero_frame == "base"):
+            raise ValueError(f"Expected world-frame data; this configuration or checkpoint uses {d.libero_frame!r}")
         expected = shapes[d.dataset]
         if (m.state_dim, m.action_dim, m.cameras) != expected:
             raise ValueError(f"{d.dataset} requires state_dim/action_dim/cameras={expected}")
@@ -178,7 +179,7 @@ class Config:
         return asdict(self)
 
 
-def from_dict(raw):
+def from_dict(raw, *, allow_legacy_base=False):
     unknown = set(raw) - {"model", "data", "train"}
     if unknown:
         raise ValueError(f"Unknown config sections: {unknown}")
@@ -192,7 +193,7 @@ def from_dict(raw):
         ModelConfig(**raw.get("model", {})),
         DataConfig(**data),
         TrainConfig(**train),
-    ).validate()
+    ).validate(allow_legacy_base=allow_legacy_base)
 
 
 def load_config(path):

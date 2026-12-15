@@ -90,6 +90,15 @@ class EvaluationProgress:
             stored = dict(type="evaluation_metadata", config=legacy_config, evaluation=legacy)
         else:
             stored = None
+        # Renamed run directories retain symlinks at their historical paths.
+        # Accept an alternate spelling only for the same checkpoint and output.
+        if stored is not None:
+            for field in ("checkpoint", "output_dir"):
+                previous = stored["evaluation"].get(field)
+                current = metadata.get(field)
+                if previous and current and previous != current:
+                    if Path(previous).exists() and Path(current).exists() and Path(previous).samefile(current):
+                        stored["evaluation"][field] = current
         if stored is not None and stored != self.header:
             raise ValueError(
                 "Evaluation checkpoint or settings differ; use a new output directory"

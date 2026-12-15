@@ -16,7 +16,7 @@ PROFILES = {
 
 
 class PolicyClient:
-    def __init__(self, url=DEFAULT_URL, profile=None, timeout=60):
+    def __init__(self, url=DEFAULT_URL, profile=None, timeout=60, *, allow_legacy_base=False):
         self.url = url.rstrip("/")
         self.timeout = timeout
         self.info = self._request("/v1/info")
@@ -25,6 +25,10 @@ class PolicyClient:
             raise ValueError("Unsupported policy protocol or profile")
         if profile and self.profile != profile:
             raise ValueError(f"Expected {profile} policy, got {self.profile}")
+        if self.profile == "libero":
+            frame = self.info["config"]["data"].get("libero_frame", "world")
+            if frame != "world" and not (allow_legacy_base and frame == "base"):
+                raise ValueError(f"Unsupported LIBERO observation frame for this client: {frame!r}")
         self.cameras, self.state_dim, self.action_dim, space = PROFILES[self.profile]
         if (self.info["cameras"] != list(self.cameras) or self.info["action_space"] != space
                 or self.info["state_dim"] != self.state_dim or self.info["action_dim"] != self.action_dim):

@@ -1,4 +1,4 @@
-"""Draw a compact, large-label overview of the implemented LIBERO V1 fusion policies."""
+"""Draw a compact, large-label overview of the frozen CLIP regression policies with visual-language fusion."""
 
 import argparse
 from pathlib import Path
@@ -13,10 +13,11 @@ from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Rectangle
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--version", choices=["v1_1", "v1_2"], default="v1_2")
+LEGACY_NAMES = {'v1_1': 'clip_reg_frozen_f2', 'v1_2': 'clip_reg_frozen_f6'}
+parser.add_argument("--version", type=lambda name: LEGACY_NAMES.get(name, name), choices=["clip_reg_frozen_f2", "clip_reg_frozen_f6"], default="clip_reg_frozen_f6")
 args = parser.parse_args()
 suffix = args.version
-MODEL = yaml.safe_load((ROOT / f"configs/train_cfg_{suffix}.yaml").read_text())["model"]
+MODEL = yaml.safe_load((ROOT / f"configs/libero_spatial/train_cfg_{suffix}.yaml").read_text())["model"]
 OUT = ROOT / "assets"
 OUT.mkdir(exist_ok=True)
 plt.rcParams.update({"font.family": "DejaVu Sans", "svg.fonttype": "none"})
@@ -75,7 +76,7 @@ def arrow(points, color=ink):
     )
 
 
-text(11, 6.7, f"myVLA {args.version.upper().replace('_', '.')}", 24, bold=True)
+text(11, 6.7, f"myVLA {suffix}", 24, bold=True)
 path = next(iter(sorted((ROOT / "data/libero_spatial").glob("*_demo.hdf5"))))
 with h5py.File(path) as f:
     demo = next(iter(f["data"]))

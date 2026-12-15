@@ -156,11 +156,11 @@ def _evaluate_suite(
             "`UV_PROJECT_ENVIRONMENT=.venv-libero uv sync --locked --extra libero`, then "
             "evaluate with `UV_PROJECT_ENVIRONMENT=.venv-libero uv run --extra libero ...`"
         ) from exc
-    remote = PolicyClient(checkpoint, "libero") if str(checkpoint).startswith(("http://", "https://")) else None
+    remote = PolicyClient(checkpoint, "libero", allow_legacy_base=True) if str(checkpoint).startswith(("http://", "https://")) else None
     seed_everything(seed)
     if remote:
         payload = remote.info
-        config = from_dict(payload["config"])
+        config = from_dict(payload["config"], allow_legacy_base=True)
         device = payload["device"]
         controller = BenchmarkController(remote, execute_steps)
     else:
@@ -338,7 +338,7 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
     os.chdir(PROJECT_ROOT)
-    client = None if args.checkpoint else PolicyClient(args.policy_url)
+    client = None if args.checkpoint else PolicyClient(args.policy_url, allow_legacy_base=True)
     if client and args.weights != "auto" and args.weights != client.info["inference_weights"]:
         parser.error("Select policy weights when starting the server")
     payload = client.info if client else load_checkpoint(args.checkpoint)

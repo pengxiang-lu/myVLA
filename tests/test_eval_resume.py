@@ -162,3 +162,25 @@ def test_evaluator_resumes_committed_episodes_and_matches_uninterrupted(
     evaluate(output=output, **dict(common, seed=7))
     assert (output / "ckpt2000/seed7/log.json").exists()
     assert (out / "progress.json").read_bytes() == original
+
+
+def test_renamed_run_resumes_only_the_same_checkpoint(tmp_path):
+    from myvla.evaluation.eval_utils import EvaluationProgress
+
+    output = tmp_path / "libero_all_clip_reg"
+    output.mkdir()
+    old_output = tmp_path / "libero_all_v2_2"
+    old_output.symlink_to(output, target_is_directory=True)
+    checkpoint = output / "checkpoint_8000.pt"
+    checkpoint.write_bytes(b"checkpoint")
+
+    def progress(directory, weights):
+        metadata = {"output_dir": str(directory), "checkpoint": str(weights)}
+        return EvaluationProgress(directory, weights, {}, metadata, ["task"], 1)
+
+    progress(old_output, old_output / checkpoint.name).record("task", 0, True, {})
+    assert progress(output, checkpoint).task_done("task")
+    other = tmp_path / checkpoint.name
+    other.write_bytes(checkpoint.read_bytes())
+    with pytest.raises(ValueError, match="settings differ"):
+        progress(output, other)

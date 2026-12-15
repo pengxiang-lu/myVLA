@@ -22,9 +22,9 @@ def get_model(args):
         backbone_root=Path(__file__).resolve().parents[3],
     )
     if config.data.dataset != "robotwin":
-        raise ValueError("RoboTwin evaluation requires a V4 PiPER checkpoint")
+        raise ValueError("RoboTwin evaluation requires a clip_joint_reg PiPER checkpoint")
     if (args["left_arm_dim"], args["right_arm_dim"]) != (6, 6):
-        raise ValueError("V4 PiPER requires two six-joint arms")
+        raise ValueError("clip_joint_reg PiPER requires two six-joint arms")
     steps = int(args.get("execute_steps", 4))
     if not 1 <= steps <= config.model.chunk_size:
         raise ValueError("execute_steps must be in [1, chunk_size]")

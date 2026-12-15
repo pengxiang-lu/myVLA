@@ -252,7 +252,7 @@ def test_frozen_backbone_and_output(config):
 
 @pytest.mark.parametrize(
     "version,base,fusion_layers",
-    [("v2", "v1", 0), ("v2_1", "v1_1", 2), ("v2_2", "v1_2", 6)],
+    [("clip_reg_f0", "clip_reg_frozen_f0", 0), ("clip_reg_f2", "clip_reg_frozen_f2", 2), ("clip_reg", "clip_reg_frozen_f6", 6)],
 )
 def test_joint_training_updates_vision_while_text_and_clip_projections_stay_frozen(
     config, version, base, fusion_layers,

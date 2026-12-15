@@ -17,18 +17,18 @@ def load_script(name):
 @pytest.mark.parametrize("override", [None, "outputs/train/continued"])
 def test_resume_uses_relocated_checkpoint_directory(monkeypatch, tmp_path, override):
     script = load_script("train")
-    config = script.load_config(ROOT / "configs/libero_spatial/train_cfg_v1.yaml").to_dict()
+    config = script.load_config(ROOT / "configs/libero_spatial/train_cfg_clip_reg_frozen_f0.yaml").to_dict()
     config["train"]["output_dir"] = "runs/old_location"
     config["train"]["save_every"] = 1000
     monkeypatch.setattr(script, "load_checkpoint", lambda _: {"config": config})
     captured = []
     monkeypatch.setattr(script, "train", lambda config, **kw: captured.append(config))
     monkeypatch.chdir(tmp_path)
-    args = ["--resume", "outputs/train/libero_spatial_v1/latest.pt"]
+    args = ["--resume", "outputs/train/libero_spatial_clip_reg_frozen_f0/latest.pt"]
     if override is not None:
         args.extend(["--output-dir", override])
     script.main(args)
-    assert captured[0].train.output_dir == (override or "outputs/train/libero_spatial_v1")
+    assert captured[0].train.output_dir == (override or "outputs/train/libero_spatial_clip_reg_frozen_f0")
     assert captured[0].train.save_every == 1000
 
 
@@ -39,18 +39,18 @@ def test_resume_preserves_checkpoint_interval_unless_overridden(
 ):
     script = load_script(entrypoint)
     training = load_script("train")
-    config = training.load_config(ROOT / "configs/libero_all/train_cfg_v2_2.yaml").to_dict()
+    config = training.load_config(ROOT / "configs/libero_all/train_cfg_clip_reg.yaml").to_dict()
     config["train"]["save_every"] = 8000
     monkeypatch.setattr(training, "load_checkpoint", lambda _: {"config": config})
     captured = []
     monkeypatch.setattr(script, "train", lambda config, **kw: captured.append(config))
-    args = ["--resume", "outputs/train/libero_all_v2_2/checkpoint_16000.pt"]
+    args = ["--resume", "outputs/train/libero_all_clip_reg/checkpoint_16000.pt"]
     if save_every is not None:
         args.extend(["--save-every", str(save_every)])
     script.main((["train"] if entrypoint == "cli" else []) + args)
     assert captured[0].train.save_every == (8000 if save_every is None else save_every)
     expected = dict(config["train"], save_every=captured[0].train.save_every,
-                    output_dir="outputs/train/libero_all_v2_2")
+                    output_dir="outputs/train/libero_all_clip_reg")
     assert vars(captured[0].train) == expected
 
 
@@ -62,7 +62,7 @@ def test_train_script_from_another_directory(monkeypatch, tmp_path):
     script.main(
         [
             "--config",
-            "configs/libero_spatial/train_cfg_v1_2.yaml",
+            "configs/libero_spatial/train_cfg_clip_reg_frozen_f6.yaml",
             "--dataset",
             "metaworld",
             "--steps",

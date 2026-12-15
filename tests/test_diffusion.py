@@ -23,13 +23,13 @@ def tiny_model(**kwargs):
 
 
 @pytest.mark.parametrize("suite", ["libero_spatial", "libero_all"])
-def test_v33_only_changes_action_head(suite):
-    base = load_config(ROOT / "configs" / suite / "train_cfg_v2_2.yaml")
-    v3 = load_config(ROOT / "configs" / suite / "train_cfg_v3_3.yaml")
-    assert replace(v3.model, action_head="regression") == base.model
-    assert v3.data == base.data
-    assert replace(v3.train, output_dir=base.train.output_dir) == base.train
-    assert v3.for_dataset("metaworld").train.output_dir.endswith("metaworld_mt50_v3_3")
+def test_clip_diff_only_changes_action_head(suite):
+    base = load_config(ROOT / "configs" / suite / "train_cfg_clip_reg.yaml")
+    clip_diff = load_config(ROOT / "configs" / suite / "train_cfg_clip_diff.yaml")
+    assert replace(clip_diff.model, action_head="regression") == base.model
+    assert clip_diff.data == base.data
+    assert replace(clip_diff.train, output_dir=base.train.output_dir) == base.train
+    assert clip_diff.for_dataset("metaworld").train.output_dir.endswith("metaworld_mt50_clip_diff")
     legacy = base.to_dict()
     legacy["model"].pop("action_head")
     legacy["model"].pop("flow_steps")

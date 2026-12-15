@@ -4,7 +4,9 @@
 
 　　**myVLA 是一个基于 PyTorch 的轻量视觉—语言—动作（VLA）项目**，支持 LIBERO 和 MetaWorld MT50 上的行为克隆训练与闭环评估。模型使用预训练 CLIP 编码图像和语言，通过可训练的动作解码器预测连续动作块。
 
-![myVLA V1.2 模型架构](assets/v1_2.png)
+![myVLA clip_reg_frozen_f6 模型架构](assets/clip_reg_frozen_f6.png)
+
+模型配置、训练输出和评估目录统一使用小写下划线名称。旧版本与新名称见[模型名称对照](docs/VLA版本.md#模型名称对照)。
 
 ## 二、安装教程
 
@@ -188,32 +190,32 @@ ls data
 
 ### 3.3 LIBERO 模型训练
 
-　　例如对于v1模型进行训练，可以指定训练步数和输出目录，也可以不指定使用默认参数：
+　　以下示例为 clip_reg 的世界系训练指定独立输出目录。
 
 ```bash
 unset UV_PROJECT_ENVIRONMENT
 uv run src/myvla/train.py \
-  --config configs/libero_all/train_cfg_v2_2.yaml \
-  --output-dir outputs/train/libero_all_v2_2
+  --config configs/libero_all/train_cfg_clip_reg.yaml \
+  --output-dir outputs/train/libero_all_clip_reg_world
 ```
 
-​	LIBERO 的单套件和联合训练配置默认使用 `data.libero_frame: base`。训练时从每条示范的场景模型读取机器人基座原点，先换算末端位置，再计算归一化统计。当前 LIBERO 的基座轴和世界轴同向，因此姿态和动作增量保持原值。评估依据检查点中的坐标配置读取仿真基座位置。FR3 客户端加载基座系模型时直接使用 FR3 基座系。
+　　LIBERO 训练、归一化统计和评估统一使用原始世界坐标系下的末端位姿（`data.libero_frame: world`）。旧世界系 checkpoint 可直接加载；显式标记为 `base` 的旧 checkpoint 需要使用世界系数据重新训练。
 
 ### 3.4 MetaWorld MT50 模型训练
 
-　　完成 3.1 节的数据准备后，使用通用训练环境 `.venv` 直接训练 V2.2：
+　　完成 3.1 节的数据准备后，使用通用训练环境 `.venv` 直接训练 clip_reg：
 
 ```bash
 unset UV_PROJECT_ENVIRONMENT
 HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
-  --config configs/metaworld_mt50/train_cfg_v2_2.yaml
+  --config configs/metaworld_mt50/train_cfg_clip_reg.yaml
 ```
 
-　　该配置默认读取 `data/metaworld_mt50`，输出到 `outputs/train/metaworld_mt50_v2_2`。数据在其他位置时追加 `--data-dir /实际路径/metaworld_mt50`。使用已有 HDF5 时，`--data-dir` 指向实际存放 HDF5 的目录。其他版本可追加 `--dataset metaworld` 使用相同的数据目录。
+　　该配置默认读取 `data/metaworld_mt50`，输出到 `outputs/train/metaworld_mt50_clip_reg`。数据在其他位置时追加 `--data-dir /实际路径/metaworld_mt50`。使用已有 HDF5 时，`--data-dir` 指向实际存放 HDF5 的目录。其他版本可追加 `--dataset metaworld` 使用相同的数据目录。
 
 ```bash
 HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
-  --resume outputs/train/metaworld_mt50_v2_2/checkpoint_repacked.pt
+  --resume outputs/train/metaworld_mt50_clip_reg/checkpoint_repacked.pt
 ```
 
 ### 3.5 参数设置与断点恢复
@@ -223,7 +225,7 @@ HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
 ```bash
 unset UV_PROJECT_ENVIRONMENT
 HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
-  --resume outputs/train/libero_all_v2_2/checkpoint_last.pt
+  --resume outputs/train/libero_all_clip_reg_8d/checkpoint_last.pt
 ```
 
 　　恢复时自动读取 checkpoint 中的配置，并从已完成步数继续到原定总步数；需要延长训练时追加 `--steps`，其值是累计目标步数。使用 `checkpoint_last.pt` 恢复时，配置校验和训练状态初始化成功后会自动删除该文件；恢复初始化失败则保留。定期保存的 `checkpoint_步数.pt` 不会自动删除。
@@ -236,12 +238,12 @@ HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
 # 恢复 LIBERO 训练
 unset UV_PROJECT_ENVIRONMENT
 HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
-  --resume outputs/train/robotwin_piper_v4/checkpoint_last.pt
+  --resume outputs/train/robotwin_piper_clip_joint_reg/checkpoint_last.pt
 
 # 恢复 MT50 训练
 unset UV_PROJECT_ENVIRONMENT
 HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
-  --resume outputs/train/metaworld_mt50_v1_2/checkpoint_30000.pt
+  --resume outputs/train/metaworld_mt50_clip_reg_frozen_f6/checkpoint_30000.pt
 ```
 
 　	如果需要指定训练终止步数，添加--steps参数。
@@ -249,11 +251,11 @@ HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
 ```bash
 # 已完成 20,000 步，再追加 20,000 步；从 checkpoint 保存的步数继续到累计 40,000 步
 HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
-  --resume outputs/train/libero_spatial_v1_2/checkpoint_20000.pt \
+  --resume outputs/train/libero_spatial_clip_reg_frozen_f6/checkpoint_20000.pt \
   --steps 40000
 ```
 
-　　`--init-checkpoint` 用于加载权重开始新的微调，并重置优化器，两者不能同时使用。已有输出目录会被保护，重新训练请设置新的 `--output-dir`。旧 checkpoint 仍可用于推理、初始化或续训；旧配置中的验证字段会被忽略。续训会将原验证轨迹纳入训练，并保留 checkpoint 的归一化统计量、优化器、EMA 和原学习率计划。
+　　`--init-checkpoint` 用于加载权重开始新的微调，并重置优化器，两者不能同时使用。已有输出目录会被保护，重新训练请设置新的 `--output-dir`。兼容的旧 checkpoint 仍可用于推理、初始化或续训；旧配置中的验证字段会被忽略。续训会将原验证轨迹纳入训练，并保留 checkpoint 的归一化统计量、优化器、EMA 和原学习率计划。
 
 ## 四、评估
 
@@ -264,7 +266,7 @@ HF_HUB_OFFLINE=1 uv run src/myvla/train.py \
 ```bash
 # 终端一（策略服务器）
 HF_HUB_OFFLINE=1 .venv/bin/python -m myvla.policy_server \
-  --checkpoint outputs/train/libero_all_v2_2/checkpoint_8000.pt
+  --checkpoint outputs/train/libero_all_clip_reg_world/checkpoint_8000.pt
 
 # 终端二（仿真客户端）
 export UV_PROJECT_ENVIRONMENT=.venv-libero
@@ -272,7 +274,7 @@ export LIBERO_ROOT=/home/lpx/Ubuntu\ Project/LIBERO	# 如果LIBERO放在其他�
 HF_HUB_OFFLINE=1 MUJOCO_GL=egl uv run --extra libero src/myvla/evaluate.py \
   --policy-url http://127.0.0.1:8000 \
   --suite libero_all --episodes 10 --execute-steps 12 \
-  --output-dir outputs/eval/libero_all_v2_2
+  --output-dir outputs/eval/libero_all_clip_reg_world
 ```
 
 　　将 `LIBERO_ROOT` 和 `--checkpoint` 改为实际路径。省略 `--tasks` 会评估整个套件；追加 `--tasks 0` 可仅评估单任务，追加 `--video`（或 `--videos`）保存视频到 `ckpt<步数>/seed<seed>/videos/`。Spatial 默认每任务 10 回合、每回合最多 220 个控制步，默认每次执行完整 12 步预测动作后重新观察；使用旧的 8 步 checkpoint 时，需显式设置 `--execute-steps 8` 或更小的值。
@@ -289,9 +291,25 @@ HF_HUB_OFFLINE=1 MUJOCO_GL=egl uv run --extra libero src/myvla/evaluate.py \
 ​	也可以使用bash脚本：
 
 ```bash
-bash scripts/eval_libero.sh outputs/train/libero_all_v2_2/checkpoint_16000.pt \
+bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_16d/checkpoint_8000.pt \
   --suite libero_all --episodes 10 --execute-steps 12 \
-  --output-dir outputs/eval/libero_all_v2_2
+  --output-dir outputs/eval/libero_all_clip_reg_16d
+
+bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_16d/checkpoint_16000.pt \
+  --suite libero_all --episodes 10 --execute-steps 12 \
+  --output-dir outputs/eval/libero_all_clip_reg_16d
+
+bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_16d/checkpoint_24000.pt \
+  --suite libero_all --episodes 10 --execute-steps 12 \
+  --output-dir outputs/eval/libero_all_clip_reg_16d
+
+bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_16d/checkpoint_32000.pt \
+  --suite libero_all --episodes 10 --execute-steps 12 \
+  --output-dir outputs/eval/libero_all_clip_reg_16d
+
+bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_16d/checkpoint_40000.pt \
+  --suite libero_all --episodes 10 --execute-steps 12 \
+  --output-dir outputs/eval/libero_all_clip_reg_16d
 ```
 
 ### 4.2 MetaWorld MT50 闭环评估
@@ -299,7 +317,7 @@ bash scripts/eval_libero.sh outputs/train/libero_all_v2_2/checkpoint_16000.pt \
 ```bash
 # 终端一（策略服务器）
 HF_HUB_OFFLINE=1 .venv/bin/python -m myvla.policy_server \
-  --checkpoint outputs/train/metaworld_mt50_v2_2/checkpoint_40000.pt
+  --checkpoint outputs/train/metaworld_mt50_clip_reg/checkpoint_40000.pt
 
 # 终端二（仿真客户端）
 export UV_PROJECT_ENVIRONMENT=.venv-mt50
@@ -307,7 +325,7 @@ export UV_PROJECT_ENVIRONMENT=.venv-mt50
 HF_HUB_OFFLINE=1 MUJOCO_GL=egl uv run --extra mt50 src/myvla/evaluate.py \
   --policy-url http://127.0.0.1:8000 \
   --episodes 50 --execute-steps 1 --protocol lerobot \
-  --output-dir outputs/eval/metaworld_mt50_v2_2
+  --output-dir outputs/eval/metaworld_mt50_clip_reg
 ```
 
 　　默认评估 50 个任务，每任务 50 回合，每回合最多 500 步。`--protocol lerobot` 使用可复现的随机位置；`--protocol benchmark` 使用 MetaWorld MT50 提供的 goal，每任务最多 50 个。快速检查可追加 `--tasks 0 --episodes 2 --horizon 50`，保存视频使用 `--video`（或 `--videos`）。
@@ -316,19 +334,19 @@ HF_HUB_OFFLINE=1 MUJOCO_GL=egl uv run --extra mt50 src/myvla/evaluate.py \
 
 ### 4.3 RoboTwin 2.0 双 PiPER 闭环评估
 
-​	在策略机的 myVLA 环境加载 V4 权重，在客户端使用已配置的 RoboTwin 仿真环境。先选一个任务试跑 5 回合。
+​	在策略机的 myVLA 环境加载 clip_joint_reg 权重，在客户端使用已配置的 RoboTwin 仿真环境。先选一个任务试跑 5 回合。
 
 ```bash
 # 终端一（策略机，在 myVLA 根目录运行）
 HF_HUB_OFFLINE=1 .venv/bin/python -m myvla.policy_server \
-  --checkpoint outputs/train/robotwin_piper_v4/checkpoint_40000.pt
+  --checkpoint outputs/train/robotwin_piper_clip_joint_reg/checkpoint_40000.pt
 
 # 终端二（仿真客户端）
 unset UV_PROJECT_ENVIRONMENT
 HF_HUB_OFFLINE=1 uv run src/myvla/evaluate.py \
   --policy-url http://127.0.0.1:8000 \
   --tasks place_bread_basket --episodes 5 --execute-steps 4 \
-  --output-dir outputs/eval/robotwin_piper_v4_smoke
+  --output-dir outputs/eval/robotwin_piper_clip_joint_reg_smoke
 ```
 
 ​	正式评估省略 `--tasks`，会从检查点的训练清单读取 37 个任务。每任务 100 回合，共 3,700 回合。
@@ -338,7 +356,7 @@ HF_HUB_OFFLINE=1 uv run src/myvla/evaluate.py \
 HF_HUB_OFFLINE=1 uv run src/myvla/evaluate.py \
   --policy-url http://127.0.0.1:8000 \
   --episodes 100 --execute-steps 4 \
-  --output-dir outputs/eval/robotwin_piper_v4
+  --output-dir outputs/eval/robotwin_piper_clip_joint_reg
 ```
 
 ​	默认使用存在的 EMA 权重、`seed=42` 和 `unseen` 指令。可用 `--robotwin-root` 指定本地 RoboTwin 源码，用 `--robotwin-python` 指定仿真环境的 Python。首次运行会把双 PiPER clean 配置复制到 RoboTwin 的 `task_config/`。
@@ -350,9 +368,9 @@ HF_HUB_OFFLINE=1 uv run src/myvla/evaluate.py \
 ```bash
 unset UV_PROJECT_ENVIRONMENT
 HF_HUB_OFFLINE=1 uv run scripts/measure_inference_time.py \
-  --checkpoint outputs/train/libero_spatial_v1/checkpoint_20000.pt \
+  --checkpoint outputs/train/libero_spatial_clip_reg_frozen_f0/checkpoint_20000.pt \
   --device cuda --precision fp32 \
-  --output outputs/time/libero_spatial_v1.json
+  --output outputs/time/libero_spatial_clip_reg_frozen_f0.json
 ```
 
 具体测量时间流程是：
@@ -382,18 +400,18 @@ ip -4 -br addr
 ```bash
 POLICY_IP=10.204.33.195
 .venv/bin/python -m myvla.policy_server --host "$POLICY_IP" --port 8000 \
-  --checkpoint outputs/train/libero_all_v2_2/checkpoint_24000.pt
+  --checkpoint outputs/train/libero_all_clip_reg_world/checkpoint_8000.pt
 ```
 
 　　**真机客户端**在 FR3 主机的 myVLA 根目录运行。客户端直接使用 `franky-control` 读取机器人状态并执行动作，使用 OpenCV 采集相机图像。部署时只需准备 myVLA 工程和 FR3 Python 环境。
 
-　　坐标映射和动作参数位于同一文件的 `mapping` 下。客户端从策略服务读取检查点的坐标配置。基座系模型直接使用 FR3 基座系，世界系模型使用 `policy_world_T_fr3_base` 将 FR3 基座系下的位姿换算到策略世界系。`flange_T_policy_tcp` 默认设为 `"F_T_EE"`，启动时从 FR3 控制柜读取末端变换。动作缩放和步长也由该文件配置。
+　　坐标映射和动作参数位于同一文件的 `mapping` 下。客户端使用 `policy_world_T_fr3_base` 将控制柜基座系下的位姿映射到策略世界系，并将预测目标换回控制柜坐标执行。工具变换、动作缩放和步长也由该文件配置。
 
 　　在真机主机打开终端，把 `POLICY_IP` 换成策略服务器的可达地址。如果 FR3 环境的解释器安装在其他目录，将 `FR3_PYTHON` 指向实际的 Python。
 
 ```bash
 cd ~/myVLA
-POLICY_IP=策略服务器局域网IP
+POLICY_IP=10.204.33.195
 FR3_PYTHON="${FR3_PYTHON:-$HOME/miniconda3/envs/fr3/bin/python}"
 "$FR3_PYTHON" scripts/fr3_client.py --policy-url "http://${POLICY_IP}:8000" --instruction 'pick up the bread' --mode rollout --chunks 20
 ```

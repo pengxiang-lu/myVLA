@@ -73,7 +73,14 @@ def evaluate_robotwin(
     }
     progress = out / "progress.json"
     if progress.exists():
-        if json.loads(progress.read_text()) != identity:
+        previous = json.loads(progress.read_text())
+        prior_settings = previous.get("settings", {})
+        if prior_settings.get("ckpt_setting") == "myvla_v4" and settings["ckpt_setting"] == "myvla_clip_joint_reg":
+            prior_settings["ckpt_setting"] = settings["ckpt_setting"]
+        prior_path = prior_settings.get("checkpoint")
+        if not remote and prior_path and Path(prior_path).is_file() and checkpoint.samefile(prior_path):
+            prior_settings["checkpoint"] = str(checkpoint)
+        if previous != identity:
             raise ValueError(f"RoboTwin evaluation settings changed; choose a new --output-dir: {out}")
     else:
         atomic_write(progress, json.dumps(identity, indent=2))

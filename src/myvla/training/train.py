@@ -189,7 +189,7 @@ def load_visual_weights(policy, payload, weights):
 
 def policy_from_checkpoint(path, device, weights="auto", *, backbone_root=None):
     payload = load_checkpoint(path)
-    config = from_dict(payload["config"])
+    config = from_dict(payload["config"], allow_legacy_base=True)
     if backbone_root is not None:
         local_backbone = Path(backbone_root) / config.model.backbone
         if local_backbone.is_dir():
@@ -607,10 +607,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description=(
-            "Train V1 (including V1.1/V1.2), V2 (including V2.1/V2.2), V3, V3.1, V3.2 or V3.3 "
-            "on LIBERO or MetaWorld MT50."
-        ),
+        description="Train the selected myVLA configuration on LIBERO, MetaWorld MT50 or RoboTwin.",
         epilog="Relative config, data, model and output paths use the project root.",
     )
     add_train_arguments(parser)

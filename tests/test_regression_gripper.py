@@ -9,13 +9,13 @@ from myvla.core.model import Policy, action_loss
 
 
 @pytest.mark.parametrize("suite", ["libero_spatial", "libero_all"])
-def test_v22_plus_independent_gripper_gradients(suite):
+def test_clip_posefm_gripcls_independent_gripper_gradients(suite):
     folder = Path(__file__).resolve().parents[1] / "configs" / suite
-    base = load_config(folder / "train_cfg_v2_2.yaml")
-    plus = load_config(folder / "train_cfg_v2_2_plus.yaml")
+    base = load_config(folder / "train_cfg_clip_reg.yaml")
+    plus = load_config(folder / "train_cfg_clip_posefm_gripcls.yaml")
     assert replace(plus.model, action_head="regression") == base.model
     assert plus.data == base.data
-    assert plus.train.output_dir == base.train.output_dir + "_plus"
+    assert plus.train.output_dir == f"outputs/train/{suite}_clip_posefm_gripcls"
     with pytest.raises(ValueError, match="binary gripper"):
         plus.for_dataset("metaworld")
 

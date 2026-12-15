@@ -1,6 +1,7 @@
 """Record a real rollout from the same cameras used by the policy."""
 from contextlib import contextmanager
 from threading import Condition, Event, Thread
+import os
 import signal
 import time
 
@@ -39,6 +40,8 @@ def record_cameras(read, roles, folder, fps=15):
         nonlocal latest, error, sequence
         writer = None
         try:
+            # The calling thread may have inherited libfranka's FIFO priority.
+            os.sched_setscheduler(0, os.SCHED_OTHER, os.sched_param(0))
             while not stop.is_set():
                 started = time.monotonic()
                 frames = read()

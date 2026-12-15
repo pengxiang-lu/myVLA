@@ -42,7 +42,7 @@ def offline_siglip(monkeypatch):
                         lambda *a, **kw: deepcopy(template))
     monkeypatch.setattr("myvla.core.model.AutoTokenizer.from_pretrained",
                         lambda *a, **kw: Tokenizer())
-    config = load_config(ROOT / "configs/libero_spatial/train_cfg_v3_1.yaml")
+    config = load_config(ROOT / "configs/libero_spatial/train_cfg_siglip_reg.yaml")
     config.model.hidden_dim = 16
     config.model.heads = 2
     config.model.layers = 1
@@ -52,15 +52,16 @@ def offline_siglip(monkeypatch):
 
 
 @pytest.mark.parametrize("suite", ["libero_spatial", "libero_all"])
-def test_v3_1_config_is_v22_with_siglip(suite):
-    base = load_config(ROOT / "configs" / suite / "train_cfg_v2_2.yaml")
-    v3_1 = load_config(ROOT / "configs" / suite / "train_cfg_v3_1.yaml")
-    assert replace(v3_1.model, backbone=base.model.backbone, revision=base.model.revision,
+def test_siglip_reg_config_is_clip_reg_with_siglip(suite):
+    base = load_config(ROOT / "configs" / suite / "train_cfg_clip_reg.yaml")
+    siglip_reg = load_config(ROOT / "configs" / suite / "train_cfg_siglip_reg.yaml")
+    assert replace(siglip_reg.model, backbone=base.model.backbone, revision=base.model.revision,
                    backend=base.model.backend) == base.model
-    assert v3_1.data == base.data
-    assert replace(v3_1.train, output_dir=base.train.output_dir) == base.train
-    assert v3_1.model.action_head == "regression"
-    assert v3_1.for_dataset("metaworld").train.output_dir.endswith("metaworld_mt50_v3_1")
+    assert siglip_reg.data == base.data
+    assert siglip_reg.data.libero_frame == "world"
+    assert siglip_reg.train == replace(base.train, output_dir=f"outputs/train/{suite}_siglip_reg")
+    assert siglip_reg.model.action_head == "regression"
+    assert siglip_reg.for_dataset("metaworld").train.output_dir.endswith("metaworld_mt50_siglip_reg")
 
 
 @pytest.mark.parametrize("action_head", ["regression", "flow_matching"])
@@ -145,19 +146,19 @@ def test_siglip_checkpoint_resume_ema_and_uncached_inference(
 
 
 @pytest.mark.parametrize("suite", ["libero_spatial", "libero_all"])
-def test_v3_2_combines_siglip_and_flow_matching(suite):
+def test_siglip_fm_combines_siglip_and_flow_matching(suite):
     configs = ROOT / "configs" / suite
-    v3 = load_config(configs / "train_cfg_v3.yaml")
-    v3_1 = load_config(configs / "train_cfg_v3_1.yaml")
-    v3_2 = load_config(configs / "train_cfg_v3_2.yaml")
-    assert replace(v3_2.model, action_head=v3_1.model.action_head) == v3_1.model
-    assert replace(v3_2.model, backend=v3.model.backend, backbone=v3.model.backbone,
-                   revision=v3.model.revision) == v3.model
-    assert v3_2.data == v3_1.data == v3.data
-    assert v3_2.train.output_dir == f"outputs/train/{suite}_v3_2"
-    assert replace(v3_2.train, output_dir=v3_1.train.output_dir) == v3_1.train
-    assert v3_2.for_dataset("metaworld").train.output_dir == "outputs/train/metaworld_mt50_v3_2"
-    assert v3_2.model.flow_steps == 10
+    clip_fm = load_config(configs / "train_cfg_clip_fm.yaml")
+    siglip_reg = load_config(configs / "train_cfg_siglip_reg.yaml")
+    siglip_fm = load_config(configs / "train_cfg_siglip_fm.yaml")
+    assert replace(siglip_fm.model, action_head=siglip_reg.model.action_head) == siglip_reg.model
+    assert replace(siglip_fm.model, backend=clip_fm.model.backend, backbone=clip_fm.model.backbone,
+                   revision=clip_fm.model.revision) == clip_fm.model
+    assert siglip_fm.data == clip_fm.data
+    assert siglip_fm.train.output_dir == f"outputs/train/{suite}_siglip_fm"
+    assert replace(siglip_fm.train, output_dir=clip_fm.train.output_dir) == clip_fm.train
+    assert siglip_fm.for_dataset("metaworld").train.output_dir == "outputs/train/metaworld_mt50_siglip_fm"
+    assert siglip_fm.model.flow_steps == 10
 
 
 def test_download_siglip_uses_pinned_weights(monkeypatch, tmp_path):
@@ -171,7 +172,7 @@ def test_download_siglip_uses_pinned_weights(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "snapshot_download", lambda **kw: calls.append(kw))
     module.main(["--directory", str(tmp_path), "--endpoint", "https://example.com"])
     assert calls[0]["revision"] == load_config(
-        ROOT / "configs/libero_all/train_cfg_v3_1.yaml").model.revision
+        ROOT / "configs/libero_all/train_cfg_siglip_reg.yaml").model.revision
     assert "model.safetensors" in calls[0]["allow_patterns"]
     assert "pytorch_model.bin" not in calls[0]["allow_patterns"]
 

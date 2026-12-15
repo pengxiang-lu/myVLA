@@ -1,4 +1,4 @@
-"""Prepare official RoboTwin PiPER clean ZIPs for V4 without extracting HDF5 files."""
+"""Prepare official RoboTwin PiPER clean ZIPs for clip_joint_reg without extracting HDF5 files."""
 
 import argparse
 import io

@@ -1,12 +1,13 @@
-# V3.1: V2.2 fusion/regression head with SigLIP Base patch16-224 encoders.
+# clip_reg: clip_reg_frozen_f6 six-layer fusion with trainable CLIP vision; text stays frozen.
+# Joint training on Spatial, Object, Goal and Long; effective batch remains 64.
 model:
-  backbone: models/siglip-base-patch16-224
-  revision: 7fd15f0689c79d79e38b1c2e2e2370a7bf2761ed
-  backend: siglip
+  backbone: models/clip-vit-base-patch16
+  revision: 57c216476eefef5ab752ec549e440a49ae4ae5f3
+  backend: clip
   image_size: 224
   hidden_dim: 256
-  layers: 32
-  heads: 4
+  layers: 4
+  heads: 8
   chunk_size: 12
   dropout: 0.1
   fusion_layers: 6
@@ -14,15 +15,14 @@ model:
   action_dim: 7
   cameras: 2
   train_vision_encoder: true
-  action_head: regression
 data:
   directory: data
   pattern: 'libero_[sog1]*/*_demo.hdf5'
   flip_vertical: true
   dataset: libero
-  libero_frame: base
+  libero_frame: world
 train:
-  output_dir: outputs/train/libero_all_v3_1
+  output_dir: outputs/train/libero_all_clip_reg
   device: cuda
   precision: fp16
   batch_size: 8
@@ -40,4 +40,3 @@ train:
   color_jitter: 0.0
   ema_decay: 0.999
   vision_lr: 0.00001
-

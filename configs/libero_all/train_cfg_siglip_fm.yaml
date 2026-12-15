@@ -1,8 +1,8 @@
-# V3: V2.2 backbone/fusion with a conditional Flow Matching action head.
+# siglip_fm: siglip_reg SigLIP Base patch16-224 encoders with the clip_fm Flow Matching action head.
 model:
-  backbone: models/clip-vit-base-patch16
-  revision: 57c216476eefef5ab752ec549e440a49ae4ae5f3
-  backend: clip
+  backbone: models/siglip-base-patch16-224
+  revision: 7fd15f0689c79d79e38b1c2e2e2370a7bf2761ed
+  backend: siglip
   image_size: 224
   hidden_dim: 256
   layers: 4
@@ -21,9 +21,9 @@ data:
   pattern: 'libero_[sog1]*/*_demo.hdf5'
   flip_vertical: true
   dataset: libero
-  libero_frame: base
+  libero_frame: world
 train:
-  output_dir: outputs/train/libero_all_v3
+  output_dir: outputs/train/libero_all_siglip_fm
   device: cuda
   precision: fp16
   batch_size: 8

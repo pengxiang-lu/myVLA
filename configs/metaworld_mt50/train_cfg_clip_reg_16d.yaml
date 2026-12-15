@@ -1,29 +1,29 @@
-# V2.2_plus: six-axis pose regression with a separate binary gripper classifier.
-# Joint training on Spatial, Object, Goal and Long; effective batch remains 64.
+# clip_reg_16d: clip_reg with a sixteen-layer action decoder.
+# MT50: one camera, 4D state/actions; effective batch size is 8 * 8 = 64.
+# Start with the same training schedule as the LIBERO-all clip_reg baseline.
 model:
-  action_head: regression_gripper
   backbone: models/clip-vit-base-patch16
   revision: 57c216476eefef5ab752ec549e440a49ae4ae5f3
   backend: clip
   image_size: 224
   hidden_dim: 256
-  layers: 4
+  layers: 16
   heads: 8
   chunk_size: 12
   dropout: 0.1
   fusion_layers: 6
-  state_dim: 8
-  action_dim: 7
-  cameras: 2
+  state_dim: 4
+  action_dim: 4
+  cameras: 1
   train_vision_encoder: true
+  action_head: regression
 data:
-  directory: data
-  pattern: 'libero_[sog1]*/*_demo.hdf5'
-  flip_vertical: true
-  dataset: libero
-  libero_frame: base
+  directory: data/metaworld_mt50
+  pattern: '*_demo.hdf5'
+  flip_vertical: false
+  dataset: metaworld
 train:
-  output_dir: outputs/train/libero_all_v2_2_plus
+  output_dir: outputs/train/metaworld_mt50_clip_reg_16d
   device: cuda
   precision: fp16
   batch_size: 8

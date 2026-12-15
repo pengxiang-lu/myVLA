@@ -10,7 +10,7 @@ CONFIGS = Path(__file__).resolve().parents[1] / "configs" / "libero_spatial"
 
 
 @pytest.mark.parametrize(
-    "version", ["v1", "v1_1", "v1_2", "v2", "v2_1", "v2_2", "v3", "v3_1", "v3_2", "v3_3"]
+    "version", ["clip_reg_frozen_f0", "clip_reg_frozen_f2", "clip_reg_frozen_f6", "clip_reg_f0", "clip_reg_f2", "clip_reg", "clip_reg_8d", "clip_fm", "siglip_reg", "siglip_fm", "clip_diff"]
 )
 def test_dataset_selection_preserves_architecture_and_training(version):
     original = load_config(CONFIGS / f"train_cfg_{version}.yaml")
@@ -39,7 +39,7 @@ def test_training_cli_dataset_and_directory_overrides(monkeypatch):
             "myvla",
             "train",
             "--config",
-            str(CONFIGS / "train_cfg_v1.yaml"),
+            str(CONFIGS / "train_cfg_clip_reg_frozen_f0.yaml"),
             "--dataset",
             "metaworld",
             "--data-dir",
@@ -60,7 +60,7 @@ def test_training_cli_dataset_and_directory_overrides(monkeypatch):
 
 
 def test_resume_cannot_switch_dataset(monkeypatch):
-    config = load_config(CONFIGS / "train_cfg_v1_2.yaml")
+    config = load_config(CONFIGS / "train_cfg_clip_reg_frozen_f6.yaml")
     monkeypatch.setattr(training, "load_checkpoint", lambda _: {"config": config.to_dict()})
     monkeypatch.setattr(
         "sys.argv",
