@@ -5,7 +5,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+/data
 data/
+MUJOCO_LOG.TXT
 outputs/
 third_party/
 .libero/
