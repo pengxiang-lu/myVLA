@@ -190,3 +190,38 @@ def test_legacy_metadata_moves_to_episode_log_and_keeps_progress(tmp_path, legac
     assert (progress.out / "progress.json").read_text() == before
     assert json.loads(path.read_text().splitlines()[0]) == header
     assert make_progress(tmp_path).done("BinFill", 0)
+
+
+@pytest.mark.parametrize("benchmark", [
+    "libero_all", "libero_spatial", "libero_goal", "libero_object", "libero_10",
+    "metaworld_mt50", "robotwin_piper",
+])
+def test_benchmark_layout(tmp_path, benchmark):
+    root = tmp_path / "outputs/eval"
+    group = "clip_reg_is_cj_rc_rr"
+    old = root / f"{benchmark}_{group}"
+    new = root / benchmark / group
+    expected = new / "ckpt8000/seed42"
+    for path in (old, new, root / group, old / "ckpt8000/seed42"):
+        assert prepare_eval_output(path, 8000, benchmark=benchmark) == expected
+    assert not old.exists()
+    assert prepare_eval_output(tmp_path / "custom", 8000, benchmark=benchmark) == (
+        tmp_path / "custom/ckpt8000/seed42"
+    )
+
+
+def test_migrated_output_resumes_and_preserves_episode_records(tmp_path):
+    root = tmp_path / "outputs/eval"
+    new = root / "libero_all/clip_reg/ckpt2000/seed42/libero_goal"
+    old = root / "libero_all_clip_reg/ckpt2000/seed42/libero_goal"
+    new.mkdir(parents=True)
+    progress = make_progress(tmp_path, out=new, metadata={"output_dir": str(old)})
+    progress.record("BinFill", 0, True, {})
+    before = (new / "episodes.jsonl").read_text().splitlines()
+    resumed = make_progress(tmp_path, out=new, metadata={"output_dir": str(new)})
+    assert resumed.done("BinFill", 0)
+    after = (new / "episodes.jsonl").read_text().splitlines()
+    assert str(new) in after[0]
+    assert before[1:] == after[1:]
+    with pytest.raises(ValueError, match="settings differ"):
+        make_progress(tmp_path, out=new, metadata={"output_dir": str(new.parent)})

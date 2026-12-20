@@ -31,7 +31,7 @@ HF_HUB_OFFLINE=1 .venv/bin/python -m myvla.policy_server --checkpoint outputs/tr
 第二个终端启动评估客户端。入口会准备仿真场景并调用 RoboTwin 环境。
 
 ```bash
-.venv/bin/python src/myvla/evaluate.py --policy-url http://127.0.0.1:8000 --tasks place_bread_basket --episodes 5 --execute-steps 4 --output-dir outputs/eval/robotwin_piper_clip_joint_reg_smoke
+.venv/bin/python src/myvla/evaluate.py --policy-url http://127.0.0.1:8000 --tasks place_bread_basket --episodes 5 --execute-steps 4 --output-dir outputs/eval/robotwin_piper/clip_joint_reg_smoke
 ```
 
 适配器使用 RoboTwin 的 `qpos` 控制和任务成功判定，示例使用 `unseen` 指令。记录成功率时注明任务、PiPER 布置、干净或随机化场景配置、检查点和回合数。[RoboTwin 策略部署接口](https://robotwin-platform.github.io/doc/usage/deploy-your-policy.html)

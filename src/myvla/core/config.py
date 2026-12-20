@@ -54,6 +54,8 @@ class TrainConfig:
     seed: int = 42
     image_shift: int = 0
     color_jitter: float = 0.0
+    rotation_deg: float = 0.0  # Maximum absolute in-plane rotation, training only.
+    crop_min_area: float = 1.0  # Fraction retained by random resized crop.
     ema_decay: float = 0.0  # Zero disables EMA; keeps legacy checkpoints compatible.
     vision_lr: float | None = None  # None uses the action head learning rate.
 
@@ -169,6 +171,10 @@ class Config:
             raise ValueError("image_shift must be an integer in [0, image_size)")
         if not 0 <= t.color_jitter < 1:
             raise ValueError("color_jitter must be in [0, 1)")
+        if type(t.rotation_deg) not in (int, float) or not 0 <= t.rotation_deg <= 180:
+            raise ValueError("rotation_deg must be in [0, 180]")
+        if not 0 < t.crop_min_area <= 1:
+            raise ValueError("crop_min_area must be in (0, 1]")
         if not 0 <= t.ema_decay < 1:
             raise ValueError("ema_decay must be in [0, 1); 0 disables EMA")
         if t.vision_lr is not None and not t.vision_lr > 0:

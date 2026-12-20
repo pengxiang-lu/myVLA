@@ -7,7 +7,7 @@ if [[ ${1:-} == -h || ${1:-} == --help || $# == 0 ]]; then
 
 示例:
   bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_world/checkpoint_8000.pt \
-    --output-dir outputs/eval/libero_all_clip_reg_world --suite libero_all --episodes 10 --execute-steps 12
+    --output-dir outputs/eval/libero_all/clip_reg_world --suite libero_all --episodes 10 --execute-steps 12
 
 评估参数传给 evaluate.py，例如 --tasks、--horizon 和 --video。
 LIBERO_ROOT 可指定 LIBERO 源码目录。

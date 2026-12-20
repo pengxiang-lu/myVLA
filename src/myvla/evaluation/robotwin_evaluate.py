@@ -53,7 +53,7 @@ def evaluate_robotwin(
     remote = PolicyClient(checkpoint, "robotwin") if str(checkpoint).startswith(("http://", "https://")) else None
     if not remote:
         checkpoint = Path(checkpoint).resolve()
-    out = prepare_eval_output(output, checkpoint_step, seed).resolve()
+    out = prepare_eval_output(output, checkpoint_step, seed, benchmark="robotwin_piper").resolve()
     settings = yaml.safe_load((CONFIG_ROOT / "deploy_policy.yml").read_text())
     settings.update(
         checkpoint=str(checkpoint), device=device, weights=weights,

@@ -15,9 +15,37 @@ def atomic_write(path, text):
     temp.replace(path)
 
 
-def prepare_eval_output(output, checkpoint_step, seed=42, suite=None):
+BENCHMARKS = (
+    "libero_plus",
+    "libero_all", "libero_spatial", "libero_object", "libero_goal", "libero_10",
+    "metaworld_mt50", "robotwin_piper",
+)
+
+
+def benchmark_output(output, benchmark=None):
+    """Normalize legacy names directly under outputs/eval, keeping custom roots intact."""
+    path = Path(output)
+    for parent in (path, *path.parents):
+        if parent.parent.parts[-2:] != ("outputs", "eval"):
+            continue
+        if parent.name in BENCHMARKS:
+            return path
+        for name in BENCHMARKS:
+            prefix = name + "_"
+            if parent.name.startswith(prefix) and len(parent.name) > len(prefix):
+                group = parent.name[len(prefix):]
+                if group in {".", ".."}:
+                    raise ValueError("Invalid evaluation group")
+                return parent.parent / name / group / path.relative_to(parent)
+        if benchmark:
+            return parent.parent / benchmark / parent.name / path.relative_to(parent)
+        break
+    return path
+
+
+def prepare_eval_output(output, checkpoint_step, seed=42, suite=None, *, benchmark=None):
     """Group evaluations by experiment, checkpoint step and evaluation seed."""
-    out = Path(output)
+    out = benchmark_output(output, benchmark)
     seed_name = f"seed{seed}"
     if re.fullmatch(r"seed-?\d+", out.name):
         if out.name != seed_name:
@@ -90,14 +118,17 @@ class EvaluationProgress:
             stored = dict(type="evaluation_metadata", config=legacy_config, evaluation=legacy)
         else:
             stored = None
-        # Renamed run directories retain symlinks at their historical paths.
         # Accept an alternate spelling only for the same checkpoint and output.
         if stored is not None:
             for field in ("checkpoint", "output_dir"):
                 previous = stored["evaluation"].get(field)
                 current = metadata.get(field)
                 if previous and current and previous != current:
-                    if Path(previous).exists() and Path(current).exists() and Path(previous).samefile(current):
+                    # Migrated episode headers still contain the original absolute path.
+                    prior = Path(previous)
+                    if field == "output_dir" and not prior.exists():
+                        prior = benchmark_output(prior)
+                    if prior.exists() and Path(current).exists() and prior.samefile(current):
                         stored["evaluation"][field] = current
         if stored is not None and stored != self.header:
             raise ValueError(

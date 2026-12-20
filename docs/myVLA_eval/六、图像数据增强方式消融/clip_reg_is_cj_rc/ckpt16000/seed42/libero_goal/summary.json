@@ -1,0 +1,10 @@
+{
+  "source": "pnp summary.csv",
+  "model": "libero_all_clip_reg_is_cj_rc",
+  "step": 16000,
+  "seed": 42,
+  "suite": "libero_goal",
+  "episodes": 100,
+  "successes": 99,
+  "total_success_rate": 0.99
+}

@@ -489,7 +489,10 @@ def train(config, resume=None, init_checkpoint=None):
             train_loss = 0.0
             for _ in range(t.grad_accumulation):
                 batch = move_batch(next(batches), device)
-                batch["images"] = augment_images(batch["images"], t.image_shift, t.color_jitter)
+                batch["images"] = augment_images(
+                    batch["images"], t.image_shift, t.color_jitter,
+                    crop_min_area=t.crop_min_area, rotation_deg=t.rotation_deg,
+                )
                 with amp_context(device, t.precision):
                     loss, _ = policy.compute_loss(
                         batch["images"], batch["state"], batch["language"],

@@ -190,6 +190,7 @@ def _evaluate_suite(
         plan.append((task_id, task, states, states_sha256, indices))
     out = prepare_eval_output(
         output, payload["step"], seed, suite=suite if separate_suite else None,
+        benchmark="libero_all" if separate_suite else suite,
     )
     result = {
         "checkpoint": payload["checkpoint"] if remote else str(Path(checkpoint).resolve()),
@@ -304,7 +305,7 @@ def main(argv=None):
     parser.add_argument("--weights", choices=["auto", "raw", "ema"], default="auto")
     parser.add_argument(
         "--output-dir", required=True,
-        help="Experiment directory; ckpt<step>/seed<seed> (suite subdirectories for libero_all)",
+        help="Experiment directory, e.g. outputs/eval/libero_all/clip_reg; appends ckpt<step>/seed<seed>",
     )
     parser.add_argument(
         "--dataset",

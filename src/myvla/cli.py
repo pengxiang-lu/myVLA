@@ -185,7 +185,7 @@ def main(argv=None):
     p.add_argument("--weights", choices=["auto", "raw", "ema"], default="auto")
     p.add_argument(
         "--output-dir", required=True,
-        help="Experiment directory; reports are saved under ckpt<step>/seed<seed>",
+        help="Experiment directory, e.g. outputs/eval/metaworld_mt50/clip_reg; appends ckpt<step>/seed<seed>",
     )
     p.add_argument("--tasks", type=int, nargs="+")
     p.add_argument("--episodes", type=int, default=50)
@@ -214,7 +214,7 @@ def main(argv=None):
     p.add_argument("--execute-steps", type=int, default=12)
     p.add_argument(
         "--output-dir", required=True,
-        help="Experiment directory; ckpt<step>/seed<seed> (suite subdirectories for libero_all)",
+        help="Experiment directory, e.g. outputs/eval/libero_all/clip_reg; appends ckpt<step>/seed<seed>",
     )
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--horizon", type=int)

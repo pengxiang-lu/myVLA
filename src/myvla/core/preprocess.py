@@ -9,18 +9,45 @@ CLIP_MEAN = torch.tensor([0.48145466, 0.4578275, 0.40821073])[:, None, None]
 CLIP_STD = torch.tensor([0.26862954, 0.26130258, 0.27577711])[:, None, None]
 
 
-def augment_images(images, shift=0, color_jitter=0.0):
-    """Training-only shifts and color jitter on normalized images, using torch RNG.
+def _random_rotate(x, degrees):
+    """Rotate each view independently with probability 0.5, in pixel coordinates."""
+    n, _, height, width = x.shape
+    apply = torch.rand(n, device=x.device) < 0.5
+    angle = torch.deg2rad(torch.empty(n, device=x.device).uniform_(-degrees, degrees))
+    cos, sin = angle.cos(), angle.sin()
+    theta = torch.zeros(n, 2, 3, device=x.device)
+    theta[:, 0, 0] = theta[:, 1, 1] = cos
+    theta[:, 0, 1] = -sin * (height / width)
+    theta[:, 1, 0] = sin * (width / height)
+    grid = F.affine_grid(theta, x.shape, align_corners=False)
+    # Sample in RGB so that zero padding means black before CLIP normalization.
+    mean, std = CLIP_MEAN.to(x.device), CLIP_STD.to(x.device)
+    rgb = x.float() * std + mean
+    rotated = F.grid_sample(rgb, grid, mode="bicubic", padding_mode="zeros", align_corners=False)
+    result = ((rotated.clamp(0, 1) - mean) / std).to(x.dtype)
+    return torch.where(apply[:, None, None, None], result, x)
+
+
+def augment_images(images, shift=0, color_jitter=0.0, crop_min_area=1.0, rotation_deg=0.0):
+    """Training-only crops, shifts, rotations and color jitter on normalized images, using torch RNG.
 
     Run in the training process after device transfer, so checkpoint RNG restoration
     also restores augmentation without depending on DataLoader worker prefetch.
-    No flips/rotations: those would change the spatial meaning of language/actions.
+    Small optical-axis rotations perturb the images only, not world-frame actions.
     """
-    if shift == 0 and color_jitter == 0:
+    if shift == 0 and color_jitter == 0 and crop_min_area == 1 and rotation_deg == 0:
         return images
     shape = images.shape
     x = images.flatten(0, 1)
     n, channels, height, width = x.shape
+    if crop_min_area < 1:
+        # Sample area uniformly and keep aspect ratio for each camera image.
+        scale = torch.empty(n, device=x.device).uniform_(crop_min_area, 1).sqrt()
+        theta = torch.zeros(n, 2, 3, device=x.device)
+        theta[:, 0, 0] = theta[:, 1, 1] = scale
+        theta[:, :, 2] = (torch.rand(n, 2, device=x.device) * 2 - 1) * (1 - scale[:, None])
+        grid = F.affine_grid(theta, x.shape, align_corners=False)
+        x = F.grid_sample(x.float(), grid, padding_mode="border", align_corners=False).to(x.dtype)
     if shift:
         padded = F.pad(x, (shift, shift, shift, shift), mode="replicate")
         offsets = torch.randint(2 * shift + 1, (n, 2), device=x.device)
@@ -28,6 +55,8 @@ def augment_images(images, shift=0, color_jitter=0.0):
         cols = torch.arange(width, device=x.device)[None, :] + offsets[:, 1:]
         x = padded.gather(2, rows[:, None, :, None].expand(n, channels, height, width + 2 * shift))
         x = x.gather(3, cols[:, None, None, :].expand(n, channels, height, width))
+    if rotation_deg:
+        x = _random_rotate(x, rotation_deg)
     if color_jitter:
         mean, std = CLIP_MEAN.to(x), CLIP_STD.to(x)
         x = x * std + mean

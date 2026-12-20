@@ -140,7 +140,7 @@ clip_posefm_gripcls 沿用 clip_reg 的骨干和动作解码器。每个时间�
 
 ​	当前最高成功率来自 24,000 步检查点，比最终 40,000 步高 1.48 个百分点。以上为单种子评估结果，不能仅据此判断后期下降是否由过拟合导致。
 
-​	数据来源：[MT50 clip_reg 评估日志](../outputs/eval/metaworld_mt50_clip_reg/)，目录格式为 `ckpt<训练步数>/seed42/`。统计已逐项核对 `episodes.jsonl`、`progress.json` 与 `log.json`；总体成功率按成功回合数除以 2,500 计算，与 50 个任务成功率的算术平均值一致。
+​	数据来源：[MT50 clip_reg 评估日志](../outputs/eval/metaworld_mt50/clip_reg/)，目录格式为 `ckpt<训练步数>/seed42/`。统计已逐项核对 `episodes.jsonl`、`progress.json` 与 `log.json`；总体成功率按成功回合数除以 2,500 计算，与 50 个任务成功率的算术平均值一致。
 
 ### 动作头与骨干对照：四套件联合训练评估
 
@@ -180,7 +180,7 @@ clip_posefm_gripcls 沿用 clip_reg 的骨干和动作解码器。每个时间�
 
 ​	本表记录本机训练及续训的评估结果。46,000 步的总体成功率最高，为 **93.00%**，比续训前的 40,000 步高 1.75 个百分点。
 
-​	评估使用各检查点的 EMA 权重。逐回合记录位于各套件的 `episodes.jsonl`。[siglip_fm 评估日志](../outputs/eval/libero_all_siglip_fm/)
+​	评估使用各检查点的 EMA 权重。逐回合记录位于各套件的 `episodes.jsonl`。[siglip_fm 评估日志](../outputs/eval/libero_all/siglip_fm/)
 
 #### clip_diff：CLIP + Diffusion
 
@@ -198,7 +198,7 @@ clip_posefm_gripcls 沿用 clip_reg 的骨干和动作解码器。每个时间�
 
 ​	siglip_posefm_gripcls 使用 Flow Matching 预测前 6 维位姿动作，独立分类头预测夹爪开闭。32,000 步的总体成功率最高，为 **91.25%（365/400）**。
 
-​	已逐套件核对 `episodes.jsonl`、`progress.json` 与 `log.json`。[siglip_posefm_gripcls 评估日志](../outputs/eval/libero_all_siglip_posefm_gripcls/)
+​	已逐套件核对 `episodes.jsonl`、`progress.json` 与 `log.json`。[siglip_posefm_gripcls 评估日志](../outputs/eval/libero_all/siglip_posefm_gripcls/)
 
 ## clip_fm — Flow Matching 动作头
 

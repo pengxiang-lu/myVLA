@@ -1,0 +1,10 @@
+{
+  "source": "pnp summary.csv",
+  "model": "libero_all_clip_reg",
+  "step": 8000,
+  "seed": 42,
+  "suite": "libero_spatial",
+  "episodes": 100,
+  "successes": 95,
+  "total_success_rate": 0.95
+}

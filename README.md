@@ -274,7 +274,7 @@ export LIBERO_ROOT=/home/lpx/Ubuntu\ Project/LIBERO	# 如果LIBERO放在其他�
 HF_HUB_OFFLINE=1 MUJOCO_GL=egl uv run --extra libero src/myvla/evaluate.py \
   --policy-url http://127.0.0.1:8000 \
   --suite libero_all --episodes 10 --execute-steps 12 \
-  --output-dir outputs/eval/libero_all_clip_reg_world
+  --output-dir outputs/eval/libero_all/clip_reg_world
 ```
 
 　　将 `LIBERO_ROOT` 和 `--checkpoint` 改为实际路径。省略 `--tasks` 会评估整个套件；追加 `--tasks 0` 可仅评估单任务，追加 `--video`（或 `--videos`）保存视频到 `ckpt<步数>/seed<seed>/videos/`。Spatial 默认每任务 10 回合、每回合最多 220 个控制步，默认每次执行完整 12 步预测动作后重新观察；使用旧的 8 步 checkpoint 时，需显式设置 `--execute-steps 8` 或更小的值。
@@ -291,25 +291,25 @@ HF_HUB_OFFLINE=1 MUJOCO_GL=egl uv run --extra libero src/myvla/evaluate.py \
 ​	也可以使用bash脚本：
 
 ```bash
-bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_16d/checkpoint_8000.pt \
+bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_32d/checkpoint_8000.pt \
   --suite libero_all --episodes 10 --execute-steps 12 \
-  --output-dir outputs/eval/libero_all_clip_reg_16d
+  --output-dir outputs/eval/libero_all/clip_reg_32d
 
-bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_16d/checkpoint_16000.pt \
+bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_32d/checkpoint_16000.pt \
   --suite libero_all --episodes 10 --execute-steps 12 \
-  --output-dir outputs/eval/libero_all_clip_reg_16d
+  --output-dir outputs/eval/libero_all/clip_reg_32d
 
-bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_16d/checkpoint_24000.pt \
+bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_32d/checkpoint_24000.pt \
   --suite libero_all --episodes 10 --execute-steps 12 \
-  --output-dir outputs/eval/libero_all_clip_reg_16d
+  --output-dir outputs/eval/libero_all/clip_reg_32d
 
-bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_16d/checkpoint_32000.pt \
+bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_32d/checkpoint_32000.pt \
   --suite libero_all --episodes 10 --execute-steps 12 \
-  --output-dir outputs/eval/libero_all_clip_reg_16d
+  --output-dir outputs/eval/libero_all/clip_reg_32d
 
-bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_16d/checkpoint_40000.pt \
+bash scripts/eval_libero.sh outputs/train/libero_all_clip_reg_32d/checkpoint_40000.pt \
   --suite libero_all --episodes 10 --execute-steps 12 \
-  --output-dir outputs/eval/libero_all_clip_reg_16d
+  --output-dir outputs/eval/libero_all/clip_reg_32d
 ```
 
 ### 4.2 MetaWorld MT50 闭环评估
@@ -325,7 +325,7 @@ export UV_PROJECT_ENVIRONMENT=.venv-mt50
 HF_HUB_OFFLINE=1 MUJOCO_GL=egl uv run --extra mt50 src/myvla/evaluate.py \
   --policy-url http://127.0.0.1:8000 \
   --episodes 50 --execute-steps 1 --protocol lerobot \
-  --output-dir outputs/eval/metaworld_mt50_clip_reg
+  --output-dir outputs/eval/metaworld_mt50/clip_reg
 ```
 
 　　默认评估 50 个任务，每任务 50 回合，每回合最多 500 步。`--protocol lerobot` 使用可复现的随机位置；`--protocol benchmark` 使用 MetaWorld MT50 提供的 goal，每任务最多 50 个。快速检查可追加 `--tasks 0 --episodes 2 --horizon 50`，保存视频使用 `--video`（或 `--videos`）。
@@ -346,7 +346,7 @@ unset UV_PROJECT_ENVIRONMENT
 HF_HUB_OFFLINE=1 uv run src/myvla/evaluate.py \
   --policy-url http://127.0.0.1:8000 \
   --tasks place_bread_basket --episodes 5 --execute-steps 4 \
-  --output-dir outputs/eval/robotwin_piper_clip_joint_reg_smoke
+  --output-dir outputs/eval/robotwin_piper/clip_joint_reg_smoke
 ```
 
 ​	正式评估省略 `--tasks`，会从检查点的训练清单读取 37 个任务。每任务 100 回合，共 3,700 回合。
@@ -356,7 +356,7 @@ HF_HUB_OFFLINE=1 uv run src/myvla/evaluate.py \
 HF_HUB_OFFLINE=1 uv run src/myvla/evaluate.py \
   --policy-url http://127.0.0.1:8000 \
   --episodes 100 --execute-steps 4 \
-  --output-dir outputs/eval/robotwin_piper_clip_joint_reg
+  --output-dir outputs/eval/robotwin_piper/clip_joint_reg
 ```
 
 ​	默认使用存在的 EMA 权重、`seed=42` 和 `unseen` 指令。可用 `--robotwin-root` 指定本地 RoboTwin 源码，用 `--robotwin-python` 指定仿真环境的 Python。首次运行会把双 PiPER clean 配置复制到 RoboTwin 的 `task_config/`。

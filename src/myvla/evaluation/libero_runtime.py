@@ -69,6 +69,23 @@ def load_init_states(suite, task_id):
 
     task = suite.get_task(task_id)
     path = Path(get_libero_path("init_states")) / task.problem_folder / task.init_states_file
+    plus = os.environ.get("MYVLA_LIBERO_PLUS") == "1"
+    new_object = False
+    if plus:
+        # Follow LIBERO-Plus Benchmark.get_task_init_states while retaining safe loading.
+        import re
+        name = task.init_states_file
+        new_object = "_add_" in name or "_level" in name
+        if new_object:
+            path = path.parents[1] / "libero_newobj" / task.problem_folder / name
+        else:
+            for suffix in ("_language_", "_view_", "_light_"):
+                if suffix in name:
+                    name = name.split(suffix)[0] + path.suffix
+                    break
+            else:
+                name = re.sub(r"_(?:table|tb)_\d+", "", name)
+            path = path.with_name(name)
     # Upstream initial states contain NumPy arrays; explicitly allow just those types.
     # PyTorch >=2.6 otherwise rejects them with its weights_only default.
     allowed = [
@@ -80,4 +97,6 @@ def load_init_states(suite, task_id):
     ]
     with torch.serialization.safe_globals(allowed):
         states = torch.load(path, map_location="cpu", weights_only=True)
+    if new_object:
+        states = states.reshape(1, -1)
     return states, hashlib.sha256(path.read_bytes()).hexdigest()

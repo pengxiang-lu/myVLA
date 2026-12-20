@@ -143,7 +143,7 @@ def evaluate_metaworld(
         controller = MetaWorldController(policy, config, stats, device, execute_steps)
     if config.data.dataset != "metaworld" or config.model.backend not in {"clip", "siglip"}:
         raise ValueError("MetaWorld benchmark requires a real CLIP/SigLIP MT50 checkpoint")
-    out = prepare_eval_output(output, payload["step"], seed)
+    out = prepare_eval_output(output, payload["step"], seed, benchmark="metaworld_mt50")
     trained_languages = set(payload["trained_languages"]) if remote else {ep["language"] for ep in payload["manifest"] if ep["split"] == "train"}
     trained_tasks = [name for name in by_id.values() if task_language(name) in trained_languages]
     metaworld = import_metaworld()
